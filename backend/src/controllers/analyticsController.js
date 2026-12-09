@@ -24,7 +24,6 @@ function statusCounts(ideas) {
     total: ideas.filter((i) => i.status !== 'draft').length,
     drafts: c.draft || 0,
     submitted: c.submitted || 0,
-    underReview: c.under_review || 0,
     pending: sum(PENDING_STATUSES),
     approved: sum(APPROVED_FAMILY),
     approvedOnly: c.approved || 0,
@@ -308,7 +307,7 @@ exports.reports = asyncHandler(async (req, res) => {
     topIdeas: [...ideas].filter((i) => i.aiScore != null).sort((a, b) => b.aiScore - a.aiScore).slice(0, 8).map((i) => ({ _id: i._id, ideaId: i.ideaId, title: i.title, aiScore: i.aiScore, status: i.status, project: i.project?.name, submittedBy: i.submittedBy?.name })),
     contributors: Object.values(contributors).map(({ scores, ...c }) => ({ ...c, avgScore: avg(scores) })).sort((a, b) => b.submitted - a.submitted),
     reviewerPerformance: reviewers.map((r) => {
-      const rs = reviews.filter((x) => String(x.reviewer) === String(r._id) && x.action !== 'move_to_under_review');
+      const rs = reviews.filter((x) => String(x.reviewer) === String(r._id));
       const t = rs.filter((x) => x.idea?.submittedAt).map((x) => (new Date(x.createdAt) - new Date(x.idea.submittedAt)) / 36e5);
       return { name: r.name, role: r.role, decisions: rs.length, approved: rs.filter((x) => x.action === 'approve').length, rejected: rs.filter((x) => x.action === 'reject').length, revisions: rs.filter((x) => x.action === 'request_revision').length, avgTurnaroundHours: t.length ? Math.round(t.reduce((s, x) => s + x, 0) / t.length) : null };
     }).filter((r) => r.decisions > 0),

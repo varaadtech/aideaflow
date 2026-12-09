@@ -3,6 +3,7 @@ const { asyncHandler, ApiError, validate } = require('../utils/errors');
 const { accessibleProjectIds, assertProjectAccess } = require('../middleware/auth');
 const { audit } = require('../services/auditService');
 const { PENDING_STATUSES, APPROVED_FAMILY } = require('../utils/constants');
+const MANDATORY_MSG = 'Organization is the mandatory company-wide project: every employee is a member, and it cannot be archived';
 
 async function statsFor(projectIds, userFilter) {
   const match = { project: { $in: projectIds }, status: { $ne: 'draft' }, ...(userFilter || {}) };
@@ -20,7 +21,6 @@ async function statsFor(projectIds, userFilter) {
     Object.assign(out[k], {
       pending: sum(PENDING_STATUSES),
       awaitingAction: b.submitted || 0,
-      underReview: b.under_review || 0,
       approved: sum(APPROVED_FAMILY),
       rejected: b.rejected || 0,
       needsRevision: b.needs_revision || 0,
@@ -51,7 +51,7 @@ exports.list = asyncHandler(async (req, res) => {
   const filter = {};
   if (ids) filter._id = { $in: ids };
   if (req.query.includeArchived !== 'true') filter.status = { $ne: 'archived' };
-  const projects = await Project.find(filter).populate(POP).sort({ name: 1 }).lean();
+  const projects = await Project.find(filter).populate(POP).sort({ organizationWide: -1, name: 1 }).lean();
   const stats = await statsFor(projects.map((p) => p._id));
   const mine = req.user.role === 'employee' ? await statsFor(projects.map((p) => p._id), { submittedBy: req.user._id }) : {};
   res.json({
@@ -73,7 +73,9 @@ exports.get = asyncHandler(async (req, res) => {
   res.json({ success: true, project: { ...p, timelinePct: timelinePct(p), stats: stats[String(p._id)] || { total: 0 } } });
 });
 
-async function setMembers(project, field, ids) {
+async function setMembers(project, field, requested) {
+  // Every employee is always a member of the Organization project.
+  const ids = project.organizationWide && field === 'employees' ? (await User.find({ role: 'employee' }).select('_id')).map((u) => u._id) : requested;
   const prev = project[field].map(String);
   const next = [...new Set(ids.map(String))];
   project[field] = next;
@@ -86,7 +88,7 @@ async function setMembers(project, field, ids) {
 
 exports.create = asyncHandler(async (req, res) => {
   validate(req.body, { name: { required: true, type: 'string', label: 'Project name' }, code: { required: true, type: 'string', label: 'Project code' } });
-  const { employees = [], reviewers = [], ...rest } = req.body;
+  const { employees = [], reviewers = [], organizationWide, ...rest } = req.body; // only one Organization project exists
   const project = await Project.create({ ...rest, employees: [], reviewers: [], strategicGoals: rest.strategicGoals || [] });
   await setMembers(project, 'employees', employees);
   await setMembers(project, 'reviewers', reviewers);
@@ -97,6 +99,7 @@ exports.create = asyncHandler(async (req, res) => {
 exports.update = asyncHandler(async (req, res) => {
   const project = await Project.findById(req.params.id);
   if (!project) throw ApiError.notFound('Project not found');
+  if (project.organizationWide && req.body.status === 'archived') throw ApiError.badRequest(MANDATORY_MSG);
   ['name', 'code', 'description', 'department', 'owner', 'startDate', 'endDate', 'status', 'strategicGoals', 'color'].forEach((k) => {
     if (req.body[k] !== undefined) project[k] = req.body[k] === '' ? undefined : req.body[k];
   });
@@ -110,6 +113,7 @@ exports.update = asyncHandler(async (req, res) => {
 exports.archive = asyncHandler(async (req, res) => {
   const project = await Project.findById(req.params.id);
   if (!project) throw ApiError.notFound('Project not found');
+  if (project.organizationWide && req.body.archived !== false) throw ApiError.badRequest(MANDATORY_MSG);
   project.status = req.body.archived === false ? 'active' : 'archived';
   await project.save();
   await audit(req, project.status === 'archived' ? 'project.archive' : 'project.restore', 'Project', project._id);

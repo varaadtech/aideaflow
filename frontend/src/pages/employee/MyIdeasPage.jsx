@@ -13,7 +13,7 @@ export default function MyIdeasPage() {
   if (loading && !data) return <PageLoader />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const all = data.ideas;
-  const match = (i, s) => (s === 'pending' ? ['submitted', 'under_review'].includes(i.status) : i.status === s);
+  const match = (i, s) => (s === 'pending' ? ['submitted', 'parked'].includes(i.status) : i.status === s);
   const opts = [{ value: 'all', label: 'All', count: all.length }, ...['draft', 'pending', 'needs_revision', 'approved', 'in_implementation', 'implemented', 'rejected', 'parked'].map((s) => ({ value: s, label: s === 'pending' ? 'Pending review' : STATUS[s].label, count: all.filter((i) => match(i, s)).length })).filter((o) => o.count)];
   const shown = all.filter((i) => (status === 'all' || match(i, status)) && (!q || `${i.ideaId} ${i.title}`.toLowerCase().includes(q.toLowerCase())));
   return (

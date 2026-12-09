@@ -11,7 +11,6 @@ const EMPLOYEE_NOTICE = {
   reject: { type: 'idea_rejected', title: 'Decision on your idea' },
   request_revision: { type: 'revision_requested', title: 'Revision requested' },
   park: { type: 'idea_parked', title: 'Your idea was parked' },
-  move_to_under_review: { type: 'idea_under_review', title: 'Your idea is under review' },
 };
 
 /**
@@ -29,7 +28,8 @@ async function decide(req, res, forcedAction) {
   await assertProjectAccess(req.user, idea.project);
   if (String(idea.submittedBy._id) === String(req.user._id)) throw ApiError.forbidden('You cannot review your own idea');
   if (!rule.from.includes(idea.status)) {
-    throw ApiError.badRequest(`Cannot ${rule.label.toLowerCase()} an idea that is "${STATUS_LABELS[idea.status]}". Allowed from: ${rule.from.map((s) => STATUS_LABELS[s]).join(', ')}`);
+    const verb = { approve: 'approve', reject: 'reject', request_revision: 'request a revision for', park: 'park' }[action];
+    throw ApiError.badRequest(`Cannot ${verb} an idea that is "${STATUS_LABELS[idea.status]}". Allowed from: ${rule.from.map((s) => STATUS_LABELS[s]).join(', ')}`);
   }
   const comments = String(req.body.comments || '').trim();
   const revisionItems = (req.body.revisionItems || []).map((s) => String(s).trim()).filter(Boolean);
@@ -80,7 +80,6 @@ exports.approve = asyncHandler((req, res) => decide(req, res, 'approve'));
 exports.reject = asyncHandler((req, res) => decide(req, res, 'reject'));
 exports.requestRevision = asyncHandler((req, res) => decide(req, res, 'request_revision'));
 exports.park = asyncHandler((req, res) => decide(req, res, 'park'));
-exports.underReview = asyncHandler((req, res) => decide(req, res, 'move_to_under_review'));
 
 // GET /api/reviews/:ideaId/history
 exports.history = asyncHandler(async (req, res) => {

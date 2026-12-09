@@ -7,6 +7,7 @@ const config = require('../config/env');
 const M = require('../models');
 const provider = require('../services/ai/provider');
 const { runFullAnalysis } = require('../services/ideaService');
+const { ORG_DEFAULTS } = require('../services/organizationService');
 
 const DAY = 864e5;
 const ago = (d, h = 10) => {
@@ -53,7 +54,7 @@ const IDEAS = [
     problem: 'Client invoices sometimes bill consultants for days they were on leave, because OOO emails, calendar invites, HRMS leave records and billing sheets are reconciled by hand every month.',
     solution: 'Compare OOO emails and calendar invites against HRMS leave records and client billing sheets.',
     impact: 'Prevents invoice disputes and saves 12 hours per month.', time: '12 hours per month', cost: 6000 },
-  { id: 'IDEA-011', by: 'neha', p: 'ops', dept: 'QA', at: 165, title: 'Gamified Bug Bash Leaderboard',
+  { id: 'IDEA-011', by: 'neha', p: 'org', dept: 'QA', at: 165, title: 'Gamified Bug Bash Leaderboard',
     problem: 'Participation in quarterly bug bashes is low.', solution: 'A leaderboard with points and badges for bugs found during bug bashes.', impact: 'More engagement.' },
   { id: 'IDEA-016', by: 'rahul', p: 'cx', dept: 'Dev', at: 140, title: 'Proactive Outage Status Notifications',
     problem: 'During incidents customers flood support with tickets because they learn about outages before we tell them.',
@@ -71,7 +72,7 @@ const IDEAS = [
     problem: 'Production snapshots cloned to QA contain real customer emails, phone numbers and identification fields, creating privacy exposure, and refreshing QA data requires manual scrubbing.',
     solution: 'Automatically mask customer emails, phone numbers, and sensitive identification fields whenever production snapshots are cloned to QA.',
     impact: 'Improves privacy protection and QA data refresh.', cost: 15000 },
-  { id: 'IDEA-006', by: 'meera', p: 'ops', dept: 'Admin', at: 48, title: 'Free Coffee Machine on 3rd Floor',
+  { id: 'IDEA-006', by: 'meera', p: 'org', dept: 'Admin', at: 48, title: 'Free Coffee Machine on 3rd Floor',
     problem: 'Employees on the 3rd floor walk to another floor for coffee.', solution: 'Install an espresso machine near the east wing pantry.', impact: 'Better employee mood.', cost: 2500 },
   { id: 'IDEA-010', by: 'neha', p: 'eng', dept: 'QA', at: 45, title: 'Regression Suite Parallelization',
     problem: 'The full regression suite takes 6 hours, so it only runs nightly and defects are found a day late.',
@@ -127,30 +128,36 @@ async function seed() {
     }
 
     // ── Projects ──
+    const employees = Object.values(U).filter((u) => u.role === 'employee');
     const projectDefs = {
+      org: {
+        ...ORG_DEFAULTS, owner: U.priya,
+        employees, reviewers: [U.marcus, U.daniel],
+        startDate: ago(365), endDate: ahead(365),
+      },
       eng: {
-        name: 'Engineering Productivity', code: 'ENG-PROD', department: 'Engineering', owner: U.daniel, color: 'indigo',
+        name: 'DevFlow Accelerator', code: 'DEVFLOW', department: 'Engineering', owner: U.daniel, color: 'indigo',
         description: 'Remove friction from the software delivery lifecycle — environments, pipelines, testing and developer tooling.',
         employees: [U.neha, U.rahul, U.arjun, U.tom], reviewers: [U.daniel],
         strategicGoals: ['Reduce test environment and pipeline friction', 'Cut cloud and tooling costs', 'Increase test automation and code quality'],
         startDate: ago(300), endDate: ahead(180),
       },
       data: {
-        name: 'Data Platform & Governance', code: 'DATA-GOV', department: 'Data', owner: U.ananya, color: 'violet',
+        name: 'DataShield Privacy Program', code: 'DATASHIELD', department: 'Data', owner: U.ananya, color: 'violet',
         description: 'Make data safer and more reliable: privacy controls, database change safety and resilient data operations.',
         employees: [U.sara, U.neha, U.arjun], reviewers: [U.ananya, U.daniel],
         strategicGoals: ['Strengthen data privacy and PII protection', 'Reduce production database incidents', 'Faster, safer QA data refresh'],
         startDate: ago(240), endDate: ahead(240),
       },
       ops: {
-        name: 'Operations Excellence', code: 'OPS-EXC', department: 'Operations', owner: U.marcus, color: 'blue',
-        description: 'Streamline operational processes across PMO, finance and workplace services.',
+        name: 'SmartOps Automation', code: 'SMARTOPS', department: 'Operations', owner: U.marcus, color: 'blue',
+        description: 'Automate operational processes across PMO, finance and resource planning.',
         employees: [U.vikram, U.meera, U.neha], reviewers: [U.marcus],
-        strategicGoals: ['Improve client billing accuracy', 'Reduce manual operational effort (hours saved)', 'Improve employee experience'],
+        strategicGoals: ['Improve client billing accuracy', 'Reduce manual operational effort (hours saved)', 'Better staffing and utilisation decisions'],
         startDate: ago(330), endDate: ahead(30),
       },
       cx: {
-        name: 'Customer Experience Automation', code: 'CX-AUTO', department: 'Customer Success', owner: U.marcus, color: 'sky',
+        name: 'CustomerFirst Experience', code: 'CXFIRST', department: 'Customer Success', owner: U.marcus, color: 'sky',
         description: 'Use automation to resolve customer issues faster and communicate proactively.',
         employees: [U.rahul, U.tom], reviewers: [U.marcus, U.daniel],
         strategicGoals: ['Reduce support ticket volume and resolution time', 'Proactive customer communication'],
@@ -189,8 +196,8 @@ async function seed() {
     await history(draft, null, 'draft', U.neha, 'Draft created', ago(2));
 
     // ── Reviewer decisions (immutable audit trail) ──
-    const TO = { move_to_under_review: 'under_review', approve: 'approved', reject: 'rejected', request_revision: 'needs_revision', park: 'parked' };
-    const LABEL = { move_to_under_review: 'Moved to Under Review', approve: 'Approved', reject: 'Rejected', request_revision: 'Revision Requested', park: 'Parked' };
+    const TO = { approve: 'approved', reject: 'rejected', request_revision: 'needs_revision', park: 'parked' };
+    const LABEL = { approve: 'Approved', reject: 'Rejected', request_revision: 'Revision Requested', park: 'Parked' };
     async function review(code, who, action, at, comments, revisionItems = []) {
       const idea = await M.Idea.findOne({ ideaId: code });
       const r = await M.Review.create({
@@ -209,33 +216,24 @@ async function seed() {
       await backdate(M.Comment, c._id, ago(at));
     }
 
-    await review('IDEA-009', 'daniel', 'move_to_under_review', 205, '');
     await review('IDEA-009', 'daniel', 'approve', 196, 'Clear problem with a measured baseline (8% flaky runs). Low effort, high payoff in trust for the regression suite. Approved for implementation.');
     await review('IDEA-005', 'marcus', 'approve', 196, 'Billing disputes are a recurring escalation. Quantified savings and a contained scope — approved. Please involve Finance for billing-sheet access.');
     await review('IDEA-011', 'marcus', 'reject', 150, 'Thanks Neha. Engagement is a valid concern, but the proposal does not define the business outcome or how bug quality (not just count) would be rewarded. Happy to revisit with measurable goals.');
-    await review('IDEA-016', 'marcus', 'move_to_under_review', 136, '');
     await review('IDEA-016', 'marcus', 'approve', 130, 'Strong customer impact and quantified support savings. Approved.');
-    await review('IDEA-003', 'daniel', 'move_to_under_review', 113, 'Reviewing with DevOps leads.');
     await comment('IDEA-003', 'daniel', 'Do we have a baseline for current staging spend? The 25% figure needs a denominator before we can track realized savings.', 110);
     await comment('IDEA-003', 'arjun', 'Yes — staging averaged ~$12k/month last quarter (~$144k/yr), so 25% would be ~$36k/yr. I will attach the billing export.', 109);
     await review('IDEA-003', 'daniel', 'approve', 101, 'Approved. Strong cost case with a measurable baseline. Coordinate with QA so the lock manager does not block long-running suites. Related booking ideas should build on this lock layer.');
-    await review('IDEA-013', 'daniel', 'move_to_under_review', 80, '');
     await review('IDEA-013', 'daniel', 'park', 70, 'Good idea, but it overlaps with the release-management tooling evaluation scheduled for Q1. Parking until that decision is made.');
-    await review('IDEA-007', 'ananya', 'move_to_under_review', 70, '');
     await comment('IDEA-007', 'ananya', 'This is high priority for our privacy posture. Which columns are in scope beyond email and phone?', 68);
     await comment('IDEA-007', 'neha', 'National ID, date of birth, address lines and payment tokens. I have a draft classification sheet with Sara.', 67);
     await review('IDEA-007', 'ananya', 'approve', 62, 'Approved — material privacy risk reduction. Must include a validation report proving no raw PII remains after masking.');
     await review('IDEA-006', 'marcus', 'reject', 40, 'Appreciate the suggestion — this is a facilities request rather than a business innovation, and it has no measurable outcome. Forwarded to the Facilities team for their quarterly amenities budget.');
     await review('IDEA-010', 'daniel', 'request_revision', 38, 'Promising, but the infrastructure side is missing.', ['Estimate the extra CI runner cost per month', 'Describe how flaky or order-dependent tests will be handled when sharded', 'Quantify the expected impact on defect detection time']);
     await comment('IDEA-010', 'neha', 'Thanks Daniel — working with Arjun on runner cost estimates. Will update the proposal this sprint.', 36, 'revision_response');
-    await review('IDEA-004', 'ananya', 'move_to_under_review', 40, '');
     await review('IDEA-004', 'ananya', 'approve', 31, 'Approved. Keep the scanner advisory (comments, not blocking) for the first quarter and track the false-positive rate.');
     await review('IDEA-014', 'daniel', 'approve', 15, 'Approved. Make sure redaction rules are reviewed with Security before rollout.');
-    await review('IDEA-001', 'daniel', 'move_to_under_review', 20, 'Reviewing alongside IDEA-003 (lock manager) since they touch the same environments.');
     await comment('IDEA-001', 'daniel', 'Nice proposal. How would this relate to the approved lock manager in IDEA-003? Could the bot be the booking front end on top of that lock layer rather than a separate system?', 19);
     await comment('IDEA-001', 'neha', 'Good point — the bot could be the user-facing front end for reservations while IDEA-003 enforces the lock in pipelines. That avoids two sources of truth.', 18, 'revision_response');
-    await review('IDEA-018', 'marcus', 'move_to_under_review', 21, '');
-    await review('IDEA-015', 'marcus', 'move_to_under_review', 14, 'Interesting — checking with Support leadership on routing rules.');
     await review('IDEA-008', 'daniel', 'request_revision', 12, 'The direction is interesting, but the proposal is too thin to evaluate.', ['Define the pilot module/codebase and its current coverage baseline', 'Quantify the expected benefit (hours saved, coverage gain or defects caught)', 'Explain how engineers will validate generated tests']);
 
     // ── Implementations ──
@@ -332,7 +330,6 @@ async function seed() {
     const notes = [
       [U.neha, 'idea_approved', 'Your idea was approved 🎉', 'IDEA-007 “Automated PII Masking for Lower Environments” — Approved by Ananya Rao', 'IDEA-007', 62, true],
       [U.neha, 'revision_requested', 'Revision requested', 'IDEA-010 “Regression Suite Parallelization” — Revision Requested by Daniel Thomas', 'IDEA-010', 38, true],
-      [U.neha, 'idea_under_review', 'Your idea is under review', 'IDEA-001 “Automated QA Environment Booking Bot” — Moved to Under Review by Daniel Thomas', 'IDEA-001', 20, true],
       [U.neha, 'review_comment', 'Reviewer comment on your idea', 'Daniel Thomas on IDEA-001: “Nice proposal. How would this relate to the approved lock manager…”', 'IDEA-001', 19, false],
       [U.neha, 'milestone_updated', 'Implementation milestone updated', 'IDEA-007: “Masking job for core customer DB” is now delayed', 'IDEA-007', 4, false],
       [U.neha, 'idea_submitted', 'Idea submitted successfully', 'IDEA-012 “Synthetic Test Data Generator” is now with reviewers.', 'IDEA-012', 3, false],

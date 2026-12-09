@@ -14,6 +14,8 @@ const projectSchema = new mongoose.Schema(
     status: { type: String, enum: ['active', 'on_hold', 'completed', 'archived'], default: 'active' },
     strategicGoals: [{ type: String }], // used by the AI strategic-alignment criterion
     color: { type: String, default: 'indigo' },
+    // The company-wide "Organization" project: every employee is a member and cannot be removed.
+    organizationWide: { type: Boolean, default: false, index: true },
   },
   { timestamps: true }
 );

@@ -7,10 +7,10 @@ import { Card, ErrorState, PageHeader, PageLoader, Pills } from '../../component
 import { IdeaTable } from '../../components/ideas';
 
 const FILTERS = [
-  ['all', 'All Ideas'], ['submitted', 'Submitted'], ['under_review', 'Under Review'], ['pending', 'Pending'], ['approved', 'Approved'],
+  ['all', 'All Ideas'], ['submitted', 'Submitted'], ['pending', 'Pending'], ['approved', 'Approved'],
   ['rejected', 'Rejected'], ['needs_revision', 'Needs Revision'], ['parked', 'Parked'], ['in_implementation', 'In Implementation'], ['implemented', 'Implemented'],
 ];
-const matches = (i, f) => f === 'all' || (f === 'pending' ? ['submitted', 'under_review'].includes(i.status) : f === 'approved' ? i.status === 'approved' : i.status === f);
+const matches = (i, f) => f === 'all' || (f === 'pending' ? ['submitted', 'parked'].includes(i.status) : f === 'approved' ? i.status === 'approved' : i.status === f);
 
 /** Ideas in one project (or, in queue mode, all pending ideas across assigned projects). */
 export default function ProjectIdeas({ queue }) {

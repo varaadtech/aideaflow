@@ -20,7 +20,7 @@ export function EmployeeInsights({ projectId }) {
         <StatCard label="Total ideas submitted" value={counts.total} icon={Lightbulb} />
         <StatCard label="Approved ideas" value={counts.approved} icon={CheckCircle2} tone="emerald" />
         <StatCard label="Rejected ideas" value={counts.rejected} icon={XCircle} tone="rose" />
-        <StatCard label="Pending ideas" value={counts.pending} icon={Clock} tone="amber" hint="Submitted or under review" />
+        <StatCard label="Pending ideas" value={counts.pending} icon={Clock} tone="amber" hint="Submitted or parked" />
         <StatCard label="Requiring revision" value={counts.needsRevision} icon={PencilLine} tone="amber" />
         <StatCard label="Being implemented" value={counts.inImplementation} icon={Rocket} tone="violet" />
         <StatCard label="Successfully implemented" value={counts.implemented} icon={Rocket} tone="sky" />
@@ -71,8 +71,8 @@ function MyIdeas({ projectId }) {
   if (loading && !data) return <PageLoader />;
   if (error) return <ErrorState error={error} onRetry={reload} />;
   const all = data.ideas;
-  const count = (s) => all.filter((i) => (s === 'pending' ? ['submitted', 'under_review'].includes(i.status) : i.status === s)).length;
-  const shown = status === 'all' ? all : all.filter((i) => (status === 'pending' ? ['submitted', 'under_review'].includes(i.status) : i.status === status));
+  const count = (s) => all.filter((i) => (s === 'pending' ? ['submitted', 'parked'].includes(i.status) : i.status === s)).length;
+  const shown = status === 'all' ? all : all.filter((i) => (status === 'pending' ? ['submitted', 'parked'].includes(i.status) : i.status === status));
   const opts = [{ value: 'all', label: 'All', count: all.length }, ...['draft', 'pending', 'needs_revision', 'approved', 'in_implementation', 'implemented', 'rejected', 'parked'].map((s) => ({ value: s, label: s === 'pending' ? 'Pending review' : STATUS[s].label, count: count(s) })).filter((o) => o.count)];
   return (
     <Card>

@@ -3,7 +3,6 @@ const ROLES = ['employee', 'reviewer', 'admin'];
 const IDEA_STATUSES = [
   'draft',
   'submitted',
-  'under_review',
   'approved',
   'rejected',
   'needs_revision',
@@ -16,7 +15,6 @@ const STATUS_LABELS = {
   draft: 'Draft',
   submitted: 'Submitted',
   ai_analysis: 'AI Analysis',
-  under_review: 'Under Review',
   approved: 'Approved',
   rejected: 'Rejected',
   needs_revision: 'Needs Revision',
@@ -25,18 +23,17 @@ const STATUS_LABELS = {
   implemented: 'Implemented',
 };
 
-// Ideas waiting for a reviewer to act
-const PENDING_STATUSES = ['submitted', 'under_review'];
+// Ideas waiting for a reviewer decision (parked ideas stay pending until a reviewer decides)
+const PENDING_STATUSES = ['submitted', 'parked'];
 // Ideas that passed review (approved or further along)
 const APPROVED_FAMILY = ['approved', 'in_implementation', 'implemented'];
 
 // Reviewer decision actions → target status, allowed source statuses
 const REVIEW_ACTIONS = {
-  move_to_under_review: { to: 'under_review', from: ['submitted', 'parked'], label: 'Moved to Under Review', requireComment: false },
-  approve: { to: 'approved', from: ['submitted', 'under_review', 'parked'], label: 'Approved', requireComment: true },
-  reject: { to: 'rejected', from: ['submitted', 'under_review', 'parked'], label: 'Rejected', requireComment: true },
-  request_revision: { to: 'needs_revision', from: ['submitted', 'under_review', 'parked'], label: 'Revision Requested', requireComment: true },
-  park: { to: 'parked', from: ['submitted', 'under_review'], label: 'Parked', requireComment: true },
+  approve: { to: 'approved', from: ['submitted', 'parked'], label: 'Approved', requireComment: true },
+  reject: { to: 'rejected', from: ['submitted', 'parked'], label: 'Rejected', requireComment: true },
+  request_revision: { to: 'needs_revision', from: ['submitted', 'parked'], label: 'Revision Requested', requireComment: true },
+  park: { to: 'parked', from: ['submitted'], label: 'Parked', requireComment: true },
 };
 
 const IMPLEMENTATION_STATUSES = ['not_started', 'planning', 'in_progress', 'on_hold', 'completed', 'cancelled'];

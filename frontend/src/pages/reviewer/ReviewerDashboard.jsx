@@ -55,7 +55,7 @@ export default function ReviewerDashboard() {
       <ReviewerProjectGrid projects={data.projects} />
 
       <Card className="mt-10">
-        <CardHeader title="Oldest ideas awaiting review" subtitle="Submitted and under-review ideas, oldest first" icon={Clock} action={<Link to="/reviewer/queue" className="text-sm font-semibold text-brand-600 hover:underline">View all</Link>} />
+        <CardHeader title="Oldest ideas awaiting review" subtitle="Submitted and parked ideas, oldest first" icon={Clock} action={<Link to="/reviewer/queue" className="text-sm font-semibold text-brand-600 hover:underline">View all</Link>} />
         {data.queue.length === 0 ? <EmptyState icon={CheckCircle2} title="Queue is clear" message="Great work — no ideas are waiting for review." /> : (
           <ul className="divide-y divide-slate-50">
             {data.queue.slice(0, 6).map((i) => (

@@ -4,6 +4,7 @@ const { connectDB } = require('./config/db');
 const { User } = require('./models');
 const aiProvider = require('./services/ai/provider');
 const { startReminders } = require('./services/reminderService');
+const { runStartupChecks } = require('./services/organizationService');
 
 (async () => {
   try {
@@ -12,6 +13,7 @@ const { startReminders } = require('./services/reminderService');
       console.log('… Database is empty — seeding sample data');
       await require('./seed/seedData').seed();
     }
+    await runStartupChecks();
     startReminders();
     const ai = aiProvider.status();
     app.listen(config.port, () => {

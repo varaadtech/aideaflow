@@ -79,7 +79,6 @@ r.post('/reviews/:ideaId/approve', protect, REVIEWER, reviews.approve);
 r.post('/reviews/:ideaId/reject', protect, REVIEWER, reviews.reject);
 r.post('/reviews/:ideaId/request-revision', protect, REVIEWER, reviews.requestRevision);
 r.post('/reviews/:ideaId/park', protect, REVIEWER, reviews.park);
-r.post('/reviews/:ideaId/under-review', protect, REVIEWER, reviews.underReview);
 
 // Comments / discussion
 r.get('/comments/:ideaId', protect, comments.list);

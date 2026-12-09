@@ -49,7 +49,8 @@ function UserForm({ initial, projects, onClose, onSaved }) {
         <Field label="Account status"><select className="input" value={f.isActive ? 'active' : 'inactive'} onChange={(e) => setF({ ...f, isActive: e.target.value === 'active' })}><option value="active">Active</option><option value="inactive">Deactivated</option></select></Field>
         {f.role !== 'admin' ? (
           <Field label={f.role === 'reviewer' ? 'Projects to review' : 'Assigned projects'} className="md:col-span-2">
-            <CheckList options={projects.map((p) => ({ _id: p._id, name: p.name, department: p.code }))} value={f.assignedProjects} onChange={(v) => setF({ ...f, assignedProjects: v })} empty="No projects yet" />
+            <CheckList options={projects.map((p) => ({ _id: p._id, name: p.name, department: p.code }))} value={f.assignedProjects} onChange={(v) => setF({ ...f, assignedProjects: v })} empty="No projects yet"
+              locked={f.role === 'employee' ? projects.filter((p) => p.organizationWide).map((p) => p._id) : []} />
           </Field>
         ) : <p className="text-sm text-slate-500 md:col-span-2">Admins have organisation-wide access; project assignment isn't needed.</p>}
         <Field label="Additional permissions" className="md:col-span-2" hint="Role defines core access; these optional flags extend it.">

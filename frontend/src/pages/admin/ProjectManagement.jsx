@@ -1,20 +1,22 @@
 import { useState } from 'react';
 import toast from 'react-hot-toast';
-import { Plus, Pencil, Archive, RotateCcw, Building2, Eye } from 'lucide-react';
+import { Plus, Pencil, Archive, RotateCcw, Building2, Eye, Lock } from 'lucide-react';
 import { api, errorText } from '../../services/api';
 import { useAsync } from '../../hooks/useAsync';
 import { Avatar, Card, EmptyState, ErrorState, Field, Modal, PageHeader, PageLoader, Pills, ProgressBar, cx, Badge } from '../../components/ui';
 import { fmtDate, toInputDate, DEPARTMENTS } from '../../utils/format';
 
-export function CheckList({ options, value, onChange, empty = 'No users available' }) {
+/** Checkbox list. Ids in `locked` are always ticked and cannot be unticked (mandatory). */
+export function CheckList({ options, value, onChange, empty = 'No users available', locked = [] }) {
   if (!options.length) return <p className="text-sm text-slate-400">{empty}</p>;
   return (
     <div className="scrollbar-thin max-h-48 space-y-1 overflow-y-auto rounded-xl border border-slate-200 p-2">
       {options.map((o) => (
-        <label key={o._id} className={cx('flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50', !o.isActive && o.isActive !== undefined && 'opacity-50')}>
-          <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" checked={value.includes(o._id)} onChange={(e) => onChange(e.target.checked ? [...value, o._id] : value.filter((x) => x !== o._id))} />
+        <label key={o._id} className={cx('flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50', locked.includes(o._id) ? 'cursor-not-allowed' : 'cursor-pointer', !o.isActive && o.isActive !== undefined && 'opacity-50')}>
+          <input type="checkbox" className="h-4 w-4 rounded border-slate-300 text-brand-600 focus:ring-brand-500" checked={locked.includes(o._id) || value.includes(o._id)} disabled={locked.includes(o._id)} onChange={(e) => onChange(e.target.checked ? [...value, o._id] : value.filter((x) => x !== o._id))} />
           <span className="font-medium text-slate-700">{o.name}</span>
           <span className="text-xs text-slate-400">{o.department}{o.isActive === false ? ' · inactive' : ''}</span>
+          {locked.includes(o._id) && <span className="ml-auto flex items-center gap-1 text-[11px] font-medium text-glow-700"><Lock size={11} /> Mandatory</span>}
         </label>
       ))}
     </div>
@@ -46,16 +48,18 @@ function ProjectForm({ initial, users, onClose, onSaved }) {
     <Modal open onClose={onClose} size="lg" title={f._id ? `Edit ${initial.name}` : 'Create project'} footer={<><button className="btn-secondary" onClick={onClose}>Cancel</button><button className="btn-primary" onClick={save} disabled={busy}>{busy ? 'Saving…' : 'Save project'}</button></>}>
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Project name" required><input className="input" value={f.name} onChange={set('name')} /></Field>
-        <Field label="Code" required hint="Short unique code, e.g. ENG-PROD"><input className="input uppercase" value={f.code} onChange={set('code')} /></Field>
+        <Field label="Code" required hint="Short unique code, e.g. DEVFLOW"><input className="input uppercase" value={f.code} onChange={set('code')} /></Field>
         <Field label="Description" className="md:col-span-2"><textarea className="input min-h-[70px]" value={f.description} onChange={set('description')} /></Field>
         <Field label="Department"><input className="input" list="depts" value={f.department} onChange={set('department')} /><datalist id="depts">{DEPARTMENTS.map((d) => <option key={d} value={d} />)}</datalist></Field>
         <Field label="Project owner"><select className="input" value={f.owner} onChange={set('owner')}><option value="">—</option>{users.filter((u) => u.role !== 'employee').map((u) => <option key={u._id} value={u._id}>{u.name} ({u.role})</option>)}</select></Field>
         <Field label="Start date"><input type="date" className="input" value={f.startDate} onChange={set('startDate')} /></Field>
         <Field label="End date"><input type="date" className="input" value={f.endDate} onChange={set('endDate')} /></Field>
-        <Field label="Status"><select className="input" value={f.status} onChange={set('status')}><option value="active">Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option><option value="archived">Archived</option></select></Field>
-        <Field label="Card colour"><select className="input" value={f.color} onChange={set('color')}>{['indigo', 'violet', 'blue', 'sky'].map((c) => <option key={c}>{c}</option>)}</select></Field>
+        <Field label="Status"><select className="input" value={f.status} onChange={set('status')}><option value="active">Active</option><option value="on_hold">On hold</option><option value="completed">Completed</option>{!f.organizationWide && <option value="archived">Archived</option>}</select></Field>
+        <Field label="Card colour"><select className="input" value={f.color} onChange={set('color')}>{['indigo', 'violet', 'blue', 'sky', 'amber'].map((c) => <option key={c}>{c}</option>)}</select></Field>
         <Field label="Strategic goals" hint="One per line — used by the AI strategic-alignment criterion" className="md:col-span-2"><textarea className="input min-h-[70px]" value={f.strategicGoals} onChange={set('strategicGoals')} /></Field>
-        <Field label="Assigned employees"><CheckList options={users.filter((u) => u.role === 'employee')} value={f.employees} onChange={(v) => setF({ ...f, employees: v })} /></Field>
+        <Field label="Assigned employees">{f.organizationWide
+          ? <p className="flex items-start gap-2 rounded-xl border border-glow-200 bg-glow-50 p-3 text-sm text-glow-800"><Lock size={14} className="mt-0.5 shrink-0" /> Every employee is automatically a member of this company-wide project. Membership can't be changed.</p>
+          : <CheckList options={users.filter((u) => u.role === 'employee')} value={f.employees} onChange={(v) => setF({ ...f, employees: v })} />}</Field>
         <Field label="Assigned reviewers"><CheckList options={users.filter((u) => u.role === 'reviewer')} value={f.reviewers} onChange={(v) => setF({ ...f, reviewers: v })} /></Field>
       </div>
     </Modal>
@@ -112,7 +116,7 @@ export default function ProjectManagement() {
               <tbody>
                 {shown.map((p) => (
                   <tr key={p._id} className="border-b border-slate-50 hover:bg-slate-50">
-                    <td className="px-5 py-3"><div className="font-semibold text-slate-800">{p.name}</div><div className="text-xs text-slate-400">{p.code} · {p.department}</div></td>
+                    <td className="px-5 py-3"><div className="flex items-center gap-2 font-semibold text-slate-800">{p.name}{p.organizationWide && <Badge className="whitespace-nowrap bg-glow-50 text-glow-700" title="Every employee is a member">Mandatory</Badge>}</div><div className="text-xs text-slate-400">{p.code} · {p.department}</div></td>
                     <td className="px-3 py-3 text-slate-600">{p.owner?.name || '—'}</td>
                     <td className="px-3 py-3 text-xs text-slate-600">{p.employees.length} employees<br />{p.reviewers.length} reviewers</td>
                     <td className="px-3 py-3 text-xs text-slate-600"><b className="text-sm text-slate-900">{p.stats.total}</b> total · {p.stats.pending} pending<br />{p.stats.approved} approved · {p.stats.implemented} implemented</td>
@@ -121,7 +125,9 @@ export default function ProjectManagement() {
                     <td className="px-5 py-3"><div className="flex justify-end gap-1">
                       <button className="btn-ghost btn-sm" onClick={() => setViewing(p)} title="View details"><Eye size={14} /></button>
                       <button className="btn-ghost btn-sm" onClick={() => setEditing(toForm(p))} title="Edit"><Pencil size={14} /></button>
-                      <button className="btn-ghost btn-sm" onClick={() => archive(p)} title={p.status === 'archived' ? 'Restore' : 'Archive'}>{p.status === 'archived' ? <RotateCcw size={14} /> : <Archive size={14} />}</button>
+                      {p.organizationWide
+                        ? <span className="btn-ghost btn-sm cursor-not-allowed opacity-40" title="The mandatory Organization project can't be archived"><Lock size={14} /></span>
+                        : <button className="btn-ghost btn-sm" onClick={() => archive(p)} title={p.status === 'archived' ? 'Restore' : 'Archive'}>{p.status === 'archived' ? <RotateCcw size={14} /> : <Archive size={14} />}</button>}
                     </div></td>
                   </tr>
                 ))}

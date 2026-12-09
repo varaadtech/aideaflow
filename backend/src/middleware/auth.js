@@ -31,7 +31,10 @@ const authorize = (...roles) => (req, res, next) => {
 async function accessibleProjectIds(user) {
   if (user.role === 'admin') return null; // null = unrestricted
   const field = user.role === 'reviewer' ? 'reviewers' : 'employees';
-  const projects = await Project.find({ [field]: user._id }).select('_id');
+  // Employees can always use the company-wide Organization project.
+  const or = [{ [field]: user._id }];
+  if (user.role === 'employee') or.push({ organizationWide: true });
+  const projects = await Project.find({ $or: or }).select('_id');
   return projects.map((p) => p._id.toString());
 }
 

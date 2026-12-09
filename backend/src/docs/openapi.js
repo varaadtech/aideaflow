@@ -83,7 +83,7 @@ const userBody = obj({
 });
 
 const projectBody = obj({
-  name: str(), code: str({ example: 'ENG-PROD' }), description: str(), department: str({ enum: DEPARTMENTS }),
+  name: str(), code: str({ example: 'DEVFLOW' }), description: str(), department: str({ enum: DEPARTMENTS }),
   owner: str({ description: 'User _id' }), startDate: str({ format: 'date' }), endDate: str({ format: 'date' }),
   status: str({ enum: ['active', 'on_hold', 'completed', 'archived'] }), color: str(),
   strategicGoals: arr(str()), employees: ids, reviewers: ids,
@@ -207,7 +207,7 @@ const paths = {
     get: op({
       tag: T.ideas, summary: 'List ideas', description: 'Filtered by role and project access.',
       params: [
-        query('project', str()), query('status', str({ enum: [...IDEA_STATUSES, 'pending'] }), '`pending` = submitted + under review'),
+        query('project', str()), query('status', str({ enum: [...IDEA_STATUSES, 'pending'] }), '`pending` = submitted + parked'),
         query('department', str({ enum: DEPARTMENTS })), query('employee', str()), query('reviewer', str()),
         query('from', str({ format: 'date' })), query('to', str({ format: 'date' })),
         query('minScore', num()), query('maxScore', num()), query('implStatus', str({ enum: IMPLEMENTATION_STATUSES })),
@@ -272,7 +272,7 @@ const paths = {
   '/reviews/{ideaId}': {
     post: op({
       tag: T.reviews, access: 'reviewer', summary: 'Record a review decision',
-      description: 'Comments are required for every action except `move_to_under_review`. Invalid transitions return 400; reviewing your own idea or an unassigned project returns 403. Approval creates an Implementation.',
+      description: 'Comments are required for every action. Invalid transitions return 400; reviewing your own idea or an unassigned project returns 403. Approval creates an Implementation.',
       params: [ideaRefParam],
       body: obj({ action: str({ enum: Object.keys(REVIEW_ACTIONS) }), comments: str(), revisionItems: arr(str()) }, ['action']),
       bodyExample: { action: 'request_revision', comments: 'Please quantify the weekly conflicts.', revisionItems: ['Add a baseline'] },
@@ -282,7 +282,6 @@ const paths = {
   '/reviews/{ideaId}/reject': { post: op({ tag: T.reviews, access: 'reviewer', summary: 'Reject', params: [ideaRefParam], body: reviewComment }) },
   '/reviews/{ideaId}/request-revision': { post: op({ tag: T.reviews, access: 'reviewer', summary: 'Request revision', params: [ideaRefParam], body: reviewComment }) },
   '/reviews/{ideaId}/park': { post: op({ tag: T.reviews, access: 'reviewer', summary: 'Park', params: [ideaRefParam], body: reviewComment }) },
-  '/reviews/{ideaId}/under-review': { post: op({ tag: T.reviews, access: 'reviewer', summary: 'Move to under review', params: [ideaRefParam], body: obj({ comments: str() }) }) },
 
   // Comments
   '/comments/{ideaId}': {

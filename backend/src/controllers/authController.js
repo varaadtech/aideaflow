@@ -3,6 +3,7 @@ const { signToken } = require('../middleware/auth');
 const { asyncHandler, ApiError, validate } = require('../utils/errors');
 const { audit } = require('../services/auditService');
 const { notifyAdmins } = require('../services/notificationService');
+const { syncOrgMembership } = require('../services/organizationService');
 const { ROLES } = require('../utils/constants');
 
 const populateUser = (q) => q.populate('assignedProjects', 'name code status color');
@@ -48,6 +49,7 @@ exports.register = asyncHandler(async (req, res) => {
     role: { required: true, enum: ROLES },
   });
   const user = await User.create({ ...req.body, username: req.body.username.toLowerCase() });
+  await syncOrgMembership(); // employees join the mandatory Organization project
   await audit(req, 'user.create', 'User', user._id, { role: user.role });
   res.status(201).json({ success: true, user: user.toSafeJSON() });
 });

@@ -1,7 +1,6 @@
 export const STATUS = {
   draft: { label: 'Draft', cls: 'bg-slate-100 text-slate-600', dot: 'bg-slate-400', color: '#94a3b8' },
   submitted: { label: 'Submitted', cls: 'bg-sky-50 text-sky-700', dot: 'bg-sky-500', color: '#0ea5e9' },
-  under_review: { label: 'Under Review', cls: 'bg-amber-50 text-amber-700', dot: 'bg-amber-500', color: '#f59e0b' },
   approved: { label: 'Approved', cls: 'bg-emerald-50 text-emerald-700', dot: 'bg-emerald-500', color: '#10b981' },
   rejected: { label: 'Rejected', cls: 'bg-rose-50 text-rose-700', dot: 'bg-rose-500', color: '#f43f5e' },
   needs_revision: { label: 'Needs Revision', cls: 'bg-orange-50 text-orange-700', dot: 'bg-orange-500', color: '#f97316' },
@@ -35,7 +34,6 @@ export const RELATIONSHIP = {
 };
 
 export const REVIEW_ACTION = {
-  move_to_under_review: { label: 'Moved to Under Review', short: 'Under Review' },
   approve: { label: 'Approved', short: 'Approve' },
   reject: { label: 'Rejected', short: 'Reject' },
   request_revision: { label: 'Revision Requested', short: 'Request Revision' },

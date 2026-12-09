@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import {
-  ArrowLeft, CheckCircle2, XCircle, PencilLine, PauseCircle, Eye, Bot, Sparkles, HelpCircle, Scale, Plus, Trash2, Link2, MessageSquare, History, Rocket, Gauge, Users, GitMerge, ShieldCheck,
+  ArrowLeft, CheckCircle2, XCircle, PencilLine, PauseCircle, Bot, Sparkles, HelpCircle, Scale, Plus, Trash2, Link2, MessageSquare, History, Rocket, Gauge, Users, GitMerge, ShieldCheck,
 } from 'lucide-react';
 import { api, errorText } from '../../services/api';
 import { useAsync } from '../../hooks/useAsync';
@@ -12,11 +12,10 @@ import { AIEvaluationPanel, CommentThread, IdeaBody, ImplementationSummary, Rela
 import { fmtDate } from '../../utils/format';
 
 const ACTIONS = [
-  { key: 'move_to_under_review', label: 'Move to Under Review', icon: Eye, cls: 'btn-secondary', from: ['submitted', 'parked'] },
-  { key: 'approve', label: 'Approve Idea', icon: CheckCircle2, cls: 'btn bg-emerald-600 text-white hover:bg-emerald-700', from: ['submitted', 'under_review', 'parked'] },
-  { key: 'request_revision', label: 'Request Revision', icon: PencilLine, cls: 'btn bg-orange-500 text-white hover:bg-orange-600', from: ['submitted', 'under_review', 'parked'] },
-  { key: 'park', label: 'Park Idea', icon: PauseCircle, cls: 'btn-secondary', from: ['submitted', 'under_review'] },
-  { key: 'reject', label: 'Reject Idea', icon: XCircle, cls: 'btn bg-rose-600 text-white hover:bg-rose-700', from: ['submitted', 'under_review', 'parked'] },
+  { key: 'approve', label: 'Approve Idea', icon: CheckCircle2, cls: 'btn bg-emerald-600 text-white hover:bg-emerald-700', from: ['submitted', 'parked'] },
+  { key: 'request_revision', label: 'Request Revision', icon: PencilLine, cls: 'btn bg-orange-500 text-white hover:bg-orange-600', from: ['submitted', 'parked'] },
+  { key: 'park', label: 'Park Idea', icon: PauseCircle, cls: 'btn-secondary', from: ['submitted'] },
+  { key: 'reject', label: 'Reject Idea', icon: XCircle, cls: 'btn bg-rose-600 text-white hover:bg-rose-700', from: ['submitted', 'parked'] },
 ];
 
 function DecisionModal({ action, idea, onClose, onDone }) {
@@ -25,7 +24,7 @@ function DecisionModal({ action, idea, onClose, onDone }) {
   const [busy, setBusy] = useState(false);
   if (!action) return null;
   const isRevision = action.key === 'request_revision';
-  const needsComment = action.key !== 'move_to_under_review';
+  const needsComment = true;
   const submit = async () => {
     setBusy(true);
     try {

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Lightbulb, CheckCircle2, XCircle, Clock, PencilLine, Rocket, MessageSquare, Sparkles, Activity, ArrowRight, FolderKanban } from 'lucide-react';
+import { Lightbulb, CheckCircle2, XCircle, PauseCircle, PencilLine, Rocket, MessageSquare, Sparkles, Activity, ArrowRight, FolderKanban } from 'lucide-react';
 import { api } from '../../services/api';
 import { useAsync } from '../../hooks/useAsync';
 import { useAuth } from '../../context/AuthContext';
@@ -40,7 +40,7 @@ export default function EmployeeDashboard() {
         <StatCard label="Submitted" value={counts.total} icon={Lightbulb} to="/employee/ideas" />
         <StatCard label="Approved" value={counts.approved} icon={CheckCircle2} tone="emerald" />
         <StatCard label="Rejected" value={counts.rejected} icon={XCircle} tone="rose" />
-        <StatCard label="Under review" value={counts.pending} icon={Clock} tone="amber" />
+        <StatCard label="Parked" value={counts.parked} icon={PauseCircle} tone="amber" />
         <StatCard label="Needs revision" value={counts.needsRevision} icon={PencilLine} tone="amber" />
         <StatCard label="Implementing" value={counts.inImplementation} icon={Rocket} tone="violet" />
         <StatCard label="Implemented" value={counts.implemented} icon={Rocket} tone="sky" />

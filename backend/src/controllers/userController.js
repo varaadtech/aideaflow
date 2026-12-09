@@ -2,9 +2,12 @@ const { User, Project } = require('../models');
 const { asyncHandler, ApiError, validate, escapeRegex } = require('../utils/errors');
 const { audit } = require('../services/auditService');
 const { ROLES } = require('../utils/constants');
+const { withOrgProject, getOrgProject } = require('../services/organizationService');
 
 // Keeps Project.employees/reviewers in sync with a user's assignedProjects
-async function syncProjects(user, projectIds) {
+// Employees always keep the company-wide Organization project.
+async function syncProjects(user, requested) {
+  const projectIds = await withOrgProject(user.role, requested);
   const field = user.role === 'reviewer' ? 'reviewers' : 'employees';
   const other = field === 'reviewers' ? 'employees' : 'reviewers';
   await Project.updateMany({ [field]: user._id, _id: { $nin: projectIds } }, { $pull: { [field]: user._id } });
@@ -62,7 +65,13 @@ exports.update = asyncHandler(async (req, res) => {
   }
   await user.save();
   if (Array.isArray(req.body.assignedProjects) || before.role !== user.role) {
-    await syncProjects(user, user.role === 'admin' ? [] : req.body.assignedProjects ?? user.assignedProjects.map(String));
+    let carried = user.assignedProjects.map(String);
+    // Organization membership comes from being an employee, so it doesn't carry over to a new role.
+    if (before.role === 'employee' && user.role !== 'employee') {
+      const org = await getOrgProject();
+      if (org) carried = carried.filter((id) => id !== String(org._id));
+    }
+    await syncProjects(user, user.role === 'admin' ? [] : req.body.assignedProjects ?? carried);
   }
   await audit(req, 'user.update', 'User', user._id, { before, after: { role: user.role, isActive: user.isActive }, passwordReset: Boolean(req.body.password) });
   res.json({ success: true, user: await User.findById(user._id).populate('assignedProjects', 'name code') });

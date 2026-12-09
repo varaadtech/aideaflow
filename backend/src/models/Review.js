@@ -7,7 +7,7 @@ const reviewSchema = new mongoose.Schema(
     reviewer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     reviewerName: String,
     reviewerRole: String,
-    action: { type: String, enum: ['move_to_under_review', 'approve', 'reject', 'request_revision', 'park'], required: true },
+    action: { type: String, enum: ['approve', 'reject', 'request_revision', 'park'], required: true },
     comments: { type: String, trim: true, default: '' },
     revisionItems: [String],
     previousStatus: String,

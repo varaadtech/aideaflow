@@ -142,7 +142,7 @@ The header pill and `GET /api/health` show the active mode. Keys live only in `b
 | **Reviewer** | Dashboard and assigned projects. Review queue with filters. **Review workspace** (idea and AI analysis on the left; 5 actions with required comments, AI review assistant, audit trail, merge-proposal decisions and discussion on the right). Immutable review history. Insights. |
 | **Admin** | 12 KPIs and 6 charts. Org-wide ideas with 11 filters and CSV export. Project and user management (create, edit, activate/deactivate, roles, departments, project assignment). Reviewer-assignment matrix. **Implementation tracking** (owner, milestones, deadlines, progress, status, updates, blockers, completion details, planned vs. actual metrics with verification, AI impact analysis). **Impact dashboard**. **Reports** (funnel, AI vs. human decisions, top ideas, contributors, reviewer performance, milestone delivery, audit log). |
 
-Idea lifecycle: `draft → submitted → under_review → approved | rejected | needs_revision | parked`. Then `approved → in_implementation → implemented`, driven by implementation status. Every transition is written to `StatusHistory`. Every decision is written to the immutable `Review` trail and the `AuditLog`.
+Idea lifecycle: `draft → submitted → approved | rejected | needs_revision | parked`, where parked ideas stay pending and can later be approved, rejected or sent back for revision. Then `approved → in_implementation → implemented`, driven by implementation status. Every transition is written to `StatusHistory`. Every decision is written to the immutable `Review` trail and the `AuditLog`.
 
 ## 5. Demo credentials
 
@@ -161,12 +161,14 @@ Other seeded users follow `firstname.lastname@idealog.demo` with their role's pa
 
 `ishaan.verma` is deactivated, to demonstrate blocked sign-in.
 
-Sample data: 4 projects (ENG-PROD, DATA-GOV, OPS-EXC, CX-AUTO), 19 ideas across every status, reviews, comments, implementations with milestones, blockers, and verified and unverified metrics. IDEA-001, IDEA-002 and IDEA-003 (staging-environment booking) are detected as related but are **not** merged or rejected.
+Sample data: 5 projects, 19 ideas across every status, reviews, comments, implementations with milestones, blockers, and verified and unverified metrics. IDEA-001, IDEA-002 and IDEA-003 (staging-environment booking) are detected as related but are **not** merged or rejected.
+
+Projects: **Organization** (ORG), plus DevFlow Accelerator (DEVFLOW), DataShield Privacy Program (DATASHIELD), SmartOps Automation (SMARTOPS) and CustomerFirst Experience (CXFIRST). Organization is the mandatory company-wide project: every employee is always a member, so anyone can share ideas for new innovation. Employees can't be removed from it and it can't be archived.
 
 ## 6. End-to-end demo script (≈10 minutes)
 
 1. **Employee** (`employee@idealog.demo`):
-   1. Open *Engineering Productivity* → **Create Idea**.
+   1. Open *DevFlow Accelerator* → **New idea**.
    2. Type a title like "Teams bot to reserve shared QA staging servers" with a short problem, solution and impact.
    3. Watch the AI assistant: the quality checklist fills in, IDEA-001/002/003 appear with overlap levels and explanations, and suggestions offer *Apply*.
    4. Click **Link** or **Continue with new idea**, then **Submit**. You land on the idea page with an advisory AI score.

@@ -38,6 +38,9 @@ Endpoints that take an `:id` / `:ideaId` for an idea accept the Mongo `_id`. Rev
 | PUT | `/users/:id/projects` | `{projectIds[]}`. Keeps project membership in sync. |
 
 ## Projects
+
+The **Organization** project (`organizationWide: true`) is mandatory and company-wide: every employee is always a member (user and project assignments add it automatically, and it is never removed), and it cannot be archived (400).
+
 | Method | Path | Access | Notes |
 |---|---|---|---|
 | GET | `/projects?includeArchived=true` | 🔒 | Admin sees all; others see their assigned projects. Includes `stats`, `myStats`, `timelinePct`. |
@@ -51,7 +54,7 @@ Endpoints that take an `:id` / `:ideaId` for an idea accept the Mongo `_id`. Rev
 ## Ideas
 | Method | Path | Access | Notes |
 |---|---|---|---|
-| GET | `/ideas` | 🔒 | Filters: `project, status` (`pending` = submitted + under review), `department, employee, reviewer, from, to, minScore, maxScore, implStatus, q, sort` (`newest`/`oldest`/`score`/`updated`). Scoped by role. |
+| GET | `/ideas` | 🔒 | Filters: `project, status` (`pending` = submitted + parked), `department, employee, reviewer, from, to, minScore, maxScore, implStatus, q, sort` (`newest`/`oldest`/`score`/`updated`). Scoped by role. |
 | GET | `/ideas/search?q=` | 🔒 | Quick search by title or ID (global search bar) |
 | POST | `/ideas` | 🔒 | `{title, department, project, problemStatement, proposedSolution, expectedImpact, estimatedCost?, expectedTimeSavings?, supportingExplanation?, submit?: bool, linkTo?: [ideaId], mergeWith?: {ideaId, note}}`. With `submit=true` it runs the full AI pipeline and sends notifications. |
 | GET | `/ideas/:id` | 🔒 | Full bundle: `idea, evaluation, suggestions, reviewAssist, related, reviews, comments, history, implementation, metrics, impact` |
@@ -93,8 +96,8 @@ Every AI response carries `provider` (`openai` or `demo`), `model` and `fallback
 ## Reviews 🧑‍⚖️
 | Method | Path | Body / notes |
 |---|---|---|
-| POST | `/reviews/:ideaId` | `{action, comments, revisionItems?[]}`. Actions: `move_to_under_review`, `approve`, `reject`, `request_revision`, `park`. Comments are required for all except `move_to_under_review`. Invalid transitions return 400; reviewing your own idea or an unassigned project returns 403. |
-| POST | `/reviews/:ideaId/approve` · `/reject` · `/request-revision` · `/park` · `/under-review` | Shortcuts: `{comments}` |
+| POST | `/reviews/:ideaId` | `{action, comments, revisionItems?[]}`. Actions: `approve`, `reject`, `request_revision`, `park`. Comments are required for every action. Park is only allowed from `submitted`; approve, reject and request revision work from `submitted` or `parked`. Invalid transitions return 400; reviewing your own idea or an unassigned project returns 403. |
+| POST | `/reviews/:ideaId/approve` · `/reject` · `/request-revision` · `/park` | Shortcuts: `{comments}` |
 | GET | `/reviews/:ideaId/history` | 🔒 Immutable decision trail |
 | GET | `/reviews/mine` | The current reviewer's decisions |
 
@@ -141,7 +144,7 @@ Admins manage everything. The assigned owner may update status, milestones, upda
 | PATCH | `/notifications/:id/read` | Mark one as read |
 | PATCH | `/notifications/read-all` | Mark all as read |
 
-Notification types: `new_idea`, `idea_under_review`, `idea_approved`, `idea_rejected`, `idea_parked`, `revision_requested`, `employee_responded`, `review_comment`, `merge_proposed`, `implementation_owner`, `implementation_update`, `implementation_delayed`, `implementation_blocker`, `milestone_updated`, `milestone_completed`, `pending_review_reminder` (pending more than 3 days), `password_reset_request`.
+Notification types: `new_idea`, `idea_approved`, `idea_rejected`, `idea_parked`, `revision_requested`, `employee_responded`, `review_comment`, `merge_proposed`, `implementation_owner`, `implementation_update`, `implementation_delayed`, `implementation_blocker`, `milestone_updated`, `milestone_completed`, `pending_review_reminder` (pending more than 3 days), `password_reset_request`.
 
 ## Example
 
