@@ -1,3 +1,4 @@
+'use client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 /** Runs an async loader, tracks loading/error, and exposes reload(). */

@@ -1,5 +1,8 @@
+'use client';
 import { useEffect, useRef, useState } from 'react';
-import { NavLink, Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { routes, samePath, toAppHref } from '../lib/routes';
 import {
   LayoutDashboard, FolderKanban, Bell, LogOut, Menu, X, Lightbulb, ClipboardCheck, History, BarChart3, Building2, Users, UserCog,
   Rocket, TrendingUp, FileBarChart, Search, ChevronDown, CheckCheck, FlaskConical, Sparkles, ShieldCheck,
@@ -12,32 +15,35 @@ import { timeAgo, STATUS } from '../utils/format';
 
 const NAV = {
   employee: [
-    { to: '/employee', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/employee/ideas', label: 'My Ideas', icon: Lightbulb },
-    { to: '/employee/notifications', label: 'Notifications', icon: Bell },
+    { to: '/employee/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/employee/ideas/', label: 'My Ideas', icon: Lightbulb },
+    { to: '/employee/notifications/', label: 'Notifications', icon: Bell },
   ],
   reviewer: [
-    { to: '/reviewer', label: 'Dashboard', icon: LayoutDashboard, end: true },
-    { to: '/reviewer/projects', label: 'Assigned Projects', icon: FolderKanban },
-    { to: '/reviewer/queue', label: 'Review Queue', icon: ClipboardCheck },
-    { to: '/reviewer/history', label: 'Review History', icon: History },
-    { to: '/reviewer/insights', label: 'Reviewer Insights', icon: BarChart3 },
-    { to: '/reviewer/notifications', label: 'Notifications', icon: Bell },
+    { to: '/reviewer/', label: 'Dashboard', icon: LayoutDashboard, end: true },
+    { to: '/reviewer/projects/', label: 'Assigned Projects', icon: FolderKanban },
+    { to: '/reviewer/queue/', label: 'Review Queue', icon: ClipboardCheck },
+    { to: '/reviewer/history/', label: 'Review History', icon: History },
+    { to: '/reviewer/insights/', label: 'Reviewer Insights', icon: BarChart3 },
+    { to: '/reviewer/notifications/', label: 'Notifications', icon: Bell },
   ],
   admin: [
-    { to: '/admin', label: 'Overview', icon: LayoutDashboard, end: true },
-    { to: '/admin/ideas', label: 'Organization Ideas', icon: Lightbulb },
-    { to: '/admin/projects', label: 'Projects', icon: Building2 },
-    { to: '/admin/users', label: 'Users', icon: Users },
-    { to: '/admin/assignments', label: 'Reviewer Assignment', icon: UserCog },
-    { to: '/admin/implementation', label: 'Implementation', icon: Rocket },
-    { to: '/admin/impact', label: 'Impact Dashboard', icon: TrendingUp },
-    { to: '/admin/reports', label: 'Reports & Audit', icon: FileBarChart },
-    { to: '/admin/notifications', label: 'Notifications', icon: Bell },
+    { to: '/admin/', label: 'Overview', icon: LayoutDashboard, end: true },
+    { to: '/admin/ideas/', label: 'Organization Ideas', icon: Lightbulb },
+    { to: '/admin/projects/', label: 'Projects', icon: Building2 },
+    { to: '/admin/users/', label: 'Users', icon: Users },
+    { to: '/admin/assignments/', label: 'Reviewer Assignment', icon: UserCog },
+    { to: '/admin/implementation/', label: 'Implementation', icon: Rocket },
+    { to: '/admin/impact/', label: 'Impact Dashboard', icon: TrendingUp },
+    { to: '/admin/reports/', label: 'Reports & Audit', icon: FileBarChart },
+    { to: '/admin/notifications/', label: 'Notifications', icon: Bell },
   ],
 };
 
 const ROLE_LABEL = { employee: 'Employee Portal', reviewer: 'Reviewer Portal', admin: 'Admin Portal' };
+
+/** NavLink-style matching: `end` items match exactly, others also match sub-paths. NAV paths end in "/". */
+const isNavActive = (pathname, it) => samePath(pathname, it.to) || (!it.end && pathname.startsWith(it.to));
 
 export { Logo };
 
@@ -53,21 +59,21 @@ function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [data, setData] = useState({ notifications: [], unreadCount: 0 });
   const ref = useRef();
-  const nav = useNavigate();
+  const router = useRouter();
   const { user } = useAuth();
-  const location = useLocation();
+  const pathname = usePathname();
   useOutside(ref, () => setOpen(false));
   const load = () => api.notifications({ limit: 8 }).then(setData).catch(() => {});
   useEffect(() => {
     load();
     const t = setInterval(load, 30000);
     return () => clearInterval(t);
-  }, [location.pathname]);
+  }, [pathname]);
   const openOne = async (n) => {
     setOpen(false);
     if (!n.read) await api.readNotification(n._id).catch(() => {});
     load();
-    if (n.link) nav(n.link);
+    if (n.link) router.push(toAppHref(n.link));
   };
   return (
     <div className="relative" ref={ref}>
@@ -94,7 +100,7 @@ function NotificationBell() {
               </button>
             ))}
           </div>
-          <Link to={`/${user.role}/notifications`} onClick={() => setOpen(false)} className="block bg-slate-50 py-2.5 text-center text-xs font-semibold text-brand-600 hover:bg-slate-100">View all notifications</Link>
+          <Link href={routes.notifications(user.role)} onClick={() => setOpen(false)} className="block bg-slate-50 py-2.5 text-center text-xs font-semibold text-brand-600 hover:bg-slate-100">View all notifications</Link>
         </div>
       )}
     </div>
@@ -106,7 +112,7 @@ function GlobalSearch() {
   const [res, setRes] = useState([]);
   const [open, setOpen] = useState(false);
   const ref = useRef();
-  const nav = useNavigate();
+  const router = useRouter();
   const { user } = useAuth();
   useOutside(ref, () => setOpen(false));
   useEffect(() => {
@@ -121,7 +127,7 @@ function GlobalSearch() {
       {open && res.length > 0 && (
         <div className="card absolute z-40 mt-2 w-full overflow-hidden">
           {res.map((i) => (
-            <button key={i._id} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-slate-50" onClick={() => { setOpen(false); setQ(''); nav(`/${user.role}/ideas/${i._id}`); }}>
+            <button key={i._id} className="flex w-full items-center gap-3 px-4 py-2.5 text-left text-sm hover:bg-slate-50" onClick={() => { setOpen(false); setQ(''); router.push(routes.idea(user.role, i._id)); }}>
               <span className="font-mono text-xs text-slate-400">{i.ideaId}</span>
               <span className="truncate font-medium text-slate-800">{i.title}</span>
               <span className={cx('ml-auto h-2 w-2 shrink-0 rounded-full', STATUS[i.status]?.dot)} />
@@ -137,7 +143,7 @@ function ProfileMenu() {
   const { user, logout } = useAuth();
   const [open, setOpen] = useState(false);
   const ref = useRef();
-  const nav = useNavigate();
+  const router = useRouter();
   useOutside(ref, () => setOpen(false));
   return (
     <div className="relative" ref={ref}>
@@ -156,7 +162,7 @@ function ProfileMenu() {
             <div className="truncate text-xs text-slate-500">{user.email}</div>
             <div className="mt-1 text-xs text-slate-500">{user.title}</div>
           </div>
-          <button className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-rose-600 hover:bg-rose-50" onClick={async () => { await logout(); nav('/login'); }}>
+          <button className="flex w-full items-center gap-2 px-4 py-2.5 text-sm text-rose-600 hover:bg-rose-50" onClick={async () => { await logout(); router.push(routes.login); }}>
             <LogOut size={15} /> Sign out
           </button>
         </div>
@@ -180,11 +186,11 @@ function AIModePill() {
   );
 }
 
-export default function AppLayout() {
+export default function AppLayout({ children }) {
   const { user } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const location = useLocation();
-  useEffect(() => setMobileOpen(false), [location.pathname]);
+  const pathname = usePathname();
+  useEffect(() => setMobileOpen(false), [pathname]);
   const items = NAV[user.role];
 
   const sidebar = (
@@ -198,15 +204,14 @@ export default function AppLayout() {
       </div>
       <nav className="scrollbar-thin flex-1 space-y-1 overflow-y-auto px-3">
         {items.map((it) => (
-          <NavLink
+          <Link
             key={it.to}
-            to={it.to}
-            end={it.end}
-            className={({ isActive }) => cx('group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition', isActive ? 'bg-white/10 text-white shadow-[inset_3px_0_0_#ffb625]' : 'text-brand-300 hover:bg-white/5 hover:text-white')}
+            href={it.to}
+            className={((isActive) => cx('group flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition', isActive ? 'bg-white/10 text-white shadow-[inset_3px_0_0_#ffb625]' : 'text-brand-300 hover:bg-white/5 hover:text-white'))(isNavActive(pathname, it))}
           >
             <it.icon size={18} />
             {it.label}
-          </NavLink>
+          </Link>
         ))}
       </nav>
       <div className="m-4 rounded-2xl bg-gradient-to-br from-glow-400/15 to-white/5 p-4 ring-1 ring-white/10">
@@ -236,7 +241,7 @@ export default function AppLayout() {
           </div>
         </header>
         <main className="mx-auto max-w-[1400px] animate-fade-in px-4 py-6 sm:px-6 lg:px-8">
-          <Outlet />
+          {children}
         </main>
       </div>
     </div>

@@ -1,5 +1,7 @@
+'use client';
+import { routes } from '../lib/routes';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import Link from 'next/link';
 import toast from 'react-hot-toast';
 import {
   Gauge, ShieldAlert, Lightbulb, Map, Target, Coins, Clock, TrendingUp, CheckCircle2, XCircle, ArrowRight, MessageSquare,
@@ -12,7 +14,7 @@ import {
 } from './ui';
 import { CRITERIA, REVIEW_ACTION, STATUS, fmtDate, fmtDateTime, money, num, timeAgo, MILESTONE_STATUS } from '../utils/format';
 
-export const ideaLink = (role, id) => (role === 'admin' ? `/admin/ideas/${id}` : role === 'reviewer' ? `/reviewer/ideas/${id}` : `/employee/ideas/${id}`);
+export const ideaLink = (role, id) => routes.idea(role, id);
 
 /* ───────────── Idea list ───────────── */
 export function IdeaTable({ ideas, showSubmitter, showProject = true, emptyTitle = 'No ideas found', emptyMessage, linkFor }) {
@@ -38,7 +40,7 @@ export function IdeaTable({ ideas, showSubmitter, showProject = true, emptyTitle
           {ideas.map((i) => (
             <tr key={i._id} className="group border-b border-slate-50 transition hover:bg-brand-50/30">
               <td className="px-5 py-3">
-                <Link to={to(i)} className="block">
+                <Link href={to(i)} className="block">
                   <div className="font-mono text-[11px] text-slate-400">{i.ideaId}</div>
                   <div className="font-semibold text-slate-800 group-hover:text-brand-700">{i.title}</div>
                   <div className="text-xs text-slate-400">{i.department}</div>
@@ -247,7 +249,7 @@ export function RelatedIdeas({ related, idea, onChange, canDismiss }) {
                 <StatusBadge status={r.other.status} />
                 {linked.has(String(r.other._id)) && <Badge className="bg-brand-50 text-brand-700"><Link2 size={11} /> Linked</Badge>}
               </div>
-              <Link to={ideaLink(user.role, r.other._id)} className="mt-1 block font-semibold text-slate-800 hover:text-brand-700">{r.other.title}</Link>
+              <Link href={ideaLink(user.role, r.other._id)} className="mt-1 block font-semibold text-slate-800 hover:text-brand-700">{r.other.title}</Link>
               <div className="text-xs text-slate-400">{r.other.project?.name} · {r.other.submittedBy?.name} · {r.method === 'embedding' ? 'semantic embedding' : 'local concept similarity'}</div>
             </div>
             <div className="text-right">

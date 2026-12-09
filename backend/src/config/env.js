@@ -5,8 +5,10 @@ const bool = (v, d) => (v === undefined || v === '' ? d : String(v).toLowerCase(
 
 const config = {
   port: num(process.env.PORT, 5000),
+  // Interface to bind. Use 127.0.0.1 behind Nginx so the API is reachable only through the proxy.
+  host: process.env.HOST || '0.0.0.0',
   nodeEnv: process.env.NODE_ENV || 'development',
-  clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:5173',
+  clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:3000',
   mongoUri: process.env.MONGODB_URI || '',
   inMemoryFallback: bool(process.env.USE_IN_MEMORY_DB_FALLBACK, true),
   autoSeed: bool(process.env.AUTO_SEED, true),

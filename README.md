@@ -11,11 +11,11 @@ All names, companies and figures in the sample data are fictional.
 ## 1. Architecture
 
 ```
-┌──────────────────────────┐   /api (Vite proxy)   ┌──────────────────────────────────────────┐
-│  React 18 + Vite         │ ────────────────────▶ │  Node.js + Express REST API              │
-│  Tailwind · React Router │      JWT bearer       │  JWT auth · role-based access (RBAC)     │
+┌──────────────────────────┐  HTTPS /api (CORS)    ┌──────────────────────────────────────────┐
+│  Next.js 16 static export│ ────────────────────▶ │  Node.js + Express REST API              │
+│  React 19 · Tailwind     │      JWT bearer       │  JWT auth · role-based access (RBAC)     │
 │  Recharts · Lucide       │ ◀──────────────────── │  controllers → services → Mongoose       │
-│  Axios                   │                       │                                          │
+│  Axios · hosted on S3    │                       │                                          │
 │  (no API keys in browser)│                       │  ┌─────────────── AI layer ────────────┐ │
 └──────────────────────────┘                       │  │ provider.js  live OpenAI ⇄ demo     │ │
                                                    │  │ 1 embeddingService + duplicateService│ │
@@ -72,15 +72,18 @@ idea-log/
 │       │                        # evaluation, reviewAssistant, impact, knowledge, text
 │       ├── seed/                # seedData.js (fictional dataset), seed.js (CLI)
 │       └── utils/               # constants (statuses, transitions), errors/validation
-├── frontend/
-│   ├── package.json · vite.config.js · tailwind.config.js
+├── frontend/                    # Next.js (App Router) → static export in out/
+│   ├── package.json · next.config.mjs · tailwind.config.mjs · postcss.config.mjs
+│   ├── scripts/deploy-s3.sh     # build + aws s3 sync (+ CloudFront invalidation)
+│   ├── deploy/cloudfront-index-rewrite.js  # CloudFront Function for private-bucket origins
 │   └── src/
-│       ├── main.jsx · App.jsx   # router + role-protected routes
+│       ├── app/                 # routes: one page.jsx per URL; role layouts guard access
+│       ├── lib/routes.js        # URL builders (+ translation of API notification links)
 │       ├── context/AuthContext.jsx
 │       ├── services/api.js      # axios client (token, 401 handling)
-│       ├── components/          # ui.jsx, charts.jsx, ideas.jsx, projects.jsx
+│       ├── components/          # ui.jsx, charts.jsx, ideas.jsx, projects.jsx, Protected.jsx
 │       ├── layouts/AppLayout.jsx# sidebar, top bar, global search, bell, profile
-│       └── pages/
+│       └── views/               # screen components rendered by app/**/page.jsx
 │           ├── Login.jsx · NotificationsPage.jsx · IdeaDetailsPage.jsx
 │           ├── employee/        # dashboard, project workspace (Insights/Create/My Ideas)
 │           ├── reviewer/        # dashboard, projects, queue, review workspace, history, insights
@@ -91,7 +94,7 @@ idea-log/
 
 ## 3. Install & run
 
-**Prerequisites:** Node.js 16.20+ (18 or 20 LTS recommended) and npm. MongoDB is optional (see below).
+**Prerequisites:** Node.js 20.9+ (required by Next.js 16) and npm. MongoDB is optional (see below).
 
 Backend:
 
@@ -107,12 +110,27 @@ Frontend, in a second terminal:
 ```powershell
 cd idea-log/frontend
 npm install
-npm run dev                    # → http://localhost:5173
+npm run dev                    # → http://localhost:3000
 ```
 
-Open **http://localhost:5173** and sign in with a demo account (§5).
+Open **http://localhost:3000** and sign in with a demo account (§5). In dev, Next.js proxies `/api/*` to `API_PROXY_TARGET` (default `http://localhost:5000`), so no CORS setup is needed.
 
-Production build: `npm run build` in `frontend/` writes `frontend/dist`. Serve it behind any static host that proxies `/api` to the backend, or set `VITE_API_URL` at build time.
+### Deploying: one CloudFront for UI + API (AWS free tier)
+
+> Step-by-step guide (EC2 + PM2 + Nginx, S3 + CloudFront, GitHub Actions): **[docs/DEPLOYMENT-AWS.md](docs/DEPLOYMENT-AWS.md)**
+
+```
+Browser ─HTTPS─▶ CloudFront ─┬─ *        ─▶ S3 (private, OAC): frontend/out/
+  https://dxxxx.cloudfront.net └─ /api/*  ─▶ EC2 :80 Nginx ─▶ PM2 → Express 127.0.0.1:5000
+```
+
+- **Same origin, no CORS, no domain.** The UI and API share CloudFront's free HTTPS address. The frontend is built with `NEXT_PUBLIC_API_URL` **empty**, so it calls `/api` on its own origin.
+- **Frontend** is a **Next.js static export** (`output: 'export'`). `npm run build` writes plain HTML/JS/CSS to `frontend/out/`, and `npm run deploy:s3` uploads it with sensible cache headers and invalidates CloudFront.
+- **URL scheme.** A static export cannot pre-render database IDs, so detail pages take the ID as a query string, e.g. `/employee/ideas/view/?id=…`. Every route ends in `/` and is emitted as `<route>/index.html`. A CloudFront Function (`frontend/deploy/cloudfront-index-rewrite.js`) resolves `/route/` → `/route/index.html`. The API still stores notification links as `/employee/ideas/<id>`; the frontend translates them (`src/lib/routes.js → toAppHref`).
+- **Backend** runs under PM2 (`backend/ecosystem.config.cjs`) behind Nginx (`deploy/nginx/idealoop-api.conf`), bound to `127.0.0.1`.
+- **CI/CD.** `.github/workflows/deploy.yml` deploys on every push to `main`. It sends only the changed part: `backend/**` → EC2 over SSH, `frontend/**` → S3 + CloudFront.
+
+Preview the production build locally: `npm run build && npm start` (serves `out/` on :3000). Point `NEXT_PUBLIC_API_URL` at `http://localhost:5000/api` and include `http://localhost:3000` in the backend's `CLIENT_ORIGIN`.
 
 ### Database modes
 | `MONGODB_URI` | Behaviour |

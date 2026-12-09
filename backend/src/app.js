@@ -9,7 +9,7 @@ const { notFound, errorHandler } = require('./middleware/error');
 
 const app = express();
 app.disable('x-powered-by');
-app.use(cors({ origin: config.clientOrigin.split(','), credentials: true }));
+app.use(cors({ origin: config.clientOrigin.split(',').map((o) => o.trim()).filter(Boolean), credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 if (config.nodeEnv !== 'test') app.use(morgan('dev'));
 

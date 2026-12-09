@@ -7,7 +7,15 @@ export const tokenStore = {
   clear: () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } },
 };
 
-const http = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api', timeout: 120000 });
+const STATUS_TEXT = {
+  403: "You don't have permission to do that.",
+  404: 'Not found — it may have been removed.',
+  502: 'The API is unreachable right now. Please try again shortly.',
+  503: 'The API is unavailable right now. Please try again shortly.',
+  504: 'The request took too long. Please try again.',
+};
+
+const http = axios.create({ baseURL: process.env.NEXT_PUBLIC_API_URL || '/api', timeout: 120000 });
 
 http.interceptors.request.use((cfg) => {
   const t = tokenStore.get();
@@ -21,8 +29,14 @@ http.interceptors.response.use(
       tokenStore.clear();
       window.dispatchEvent(new Event('idealog:unauthorized'));
     }
-    const data = err.response?.data;
-    const e = new Error(data?.message || (err.code === 'ECONNABORTED' ? 'Request timed out' : 'Network error — is the API running?'));
+    // Behind CloudFront, distribution-wide error pages can replace an API 403/404 body with HTML,
+    // so only trust JSON bodies and otherwise fall back to a message based on the status.
+    const status = err.response?.status;
+    const data = err.response?.data && typeof err.response.data === 'object' ? err.response.data : undefined;
+    const fallback = err.code === 'ECONNABORTED' ? 'Request timed out'
+      : !err.response ? 'Network error — is the API running?'
+      : STATUS_TEXT[status] || `Request failed (${status})`;
+    const e = new Error(data?.message || fallback);
     e.details = data?.details;
     e.status = err.response?.status;
     return Promise.reject(e);
