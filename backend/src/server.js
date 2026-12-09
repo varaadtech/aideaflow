@@ -14,7 +14,7 @@ const { startReminders } = require('./services/reminderService');
     }
     startReminders();
     const ai = aiProvider.status();
-    app.listen(config.port, () => {
+    app.listen(config.port, config.host, () => {
       console.log(`\n  IdeaLoop AI API  →  http://localhost:${config.port}/api`);
       console.log(`  Database: ${mode}`);
       console.log(`  AI: ${ai.mode === 'live' ? `LIVE (${ai.reasoningModel} + ${ai.embeddingModel})` : `DEMO MODE — deterministic mock AI (${ai.reason})`}\n`);

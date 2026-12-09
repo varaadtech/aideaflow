@@ -1,5 +1,6 @@
+'use client';
 import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import Link from 'next/link';
 import { X, Loader2, Sparkles, Inbox, FlaskConical, AlertTriangle } from 'lucide-react';
 import { STATUS, IMPL_STATUS, RELATIONSHIP, initials, scoreStroke, scoreTone } from '../utils/format';
 
@@ -94,7 +95,7 @@ export function StatCard({ label, value, icon: Icon, tone = 'brand', hint, to })
       )}
     </div>
   );
-  return to ? <Link to={to}>{body}</Link> : body;
+  return to ? <Link href={to}>{body}</Link> : body;
 }
 
 export function ProgressBar({ value = 0, className, tone = 'brand', showLabel }) {

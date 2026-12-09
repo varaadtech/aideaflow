@@ -1,8 +1,9 @@
+'use client';
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { api, tokenStore } from '../services/api';
 
 const AuthContext = createContext(null);
-export const HOME = { employee: '/employee', reviewer: '/reviewer', admin: '/admin' };
+export const HOME = { employee: '/employee/', reviewer: '/reviewer/', admin: '/admin/' };
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);

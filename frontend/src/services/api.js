@@ -7,7 +7,7 @@ export const tokenStore = {
   clear: () => { try { localStorage.removeItem(TOKEN_KEY); } catch { /* ignore */ } },
 };
 
-const http = axios.create({ baseURL: import.meta.env.VITE_API_URL || '/api', timeout: 120000 });
+const http = axios.create({ baseURL: process.env.NEXT_PUBLIC_API_URL || '/api', timeout: 120000 });
 
 http.interceptors.request.use((cfg) => {
   const t = tokenStore.get();

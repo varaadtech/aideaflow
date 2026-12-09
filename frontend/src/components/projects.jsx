@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom';
+'use client';
+import Link from 'next/link';
 import { ArrowUpRight, FolderKanban, Users } from 'lucide-react';
 import { ProgressBar, cx } from './ui';
 
@@ -10,7 +11,7 @@ const ACCENTS = {
 export function ProjectCard({ project, to, stats, footer }) {
   const accent = ACCENTS[project.color] || ACCENTS.indigo;
   return (
-    <Link to={to} className="card group relative flex flex-col overflow-hidden transition hover:-translate-y-1 hover:shadow-lift">
+    <Link href={to} className="card group relative flex flex-col overflow-hidden transition hover:-translate-y-1 hover:shadow-lift">
       <div className={cx('relative h-24 bg-gradient-to-br p-5 text-white', accent)}>
         <div className="pointer-events-none absolute -right-6 -top-6 h-28 w-28 rounded-full bg-white/10" />
         <div className="pointer-events-none absolute right-10 top-12 h-16 w-16 rounded-full bg-white/10" />
