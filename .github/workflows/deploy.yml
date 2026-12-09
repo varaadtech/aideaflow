@@ -1,0 +1,133 @@
+# Deploys the monorepo on every push to main:
+#   backend/**  → EC2 (git pull, npm ci, pm2 reload) over SSH
+#   frontend/** → Next.js static export → S3 → CloudFront invalidation
+# Only the parts that changed are deployed. "Run workflow" (manual) deploys both.
+#
+# Repository secrets (Settings → Secrets and variables → Actions → Secrets):
+#   EC2_HOST               Elastic IP (or public DNS) of the EC2 instance
+#   EC2_USER               ubuntu (Ubuntu) or ec2-user (Amazon Linux)
+#   EC2_SSH_KEY            full contents of the instance's .pem private key
+#   AWS_ACCESS_KEY_ID      IAM user "github-deployer" (least-privilege policy in docs/DEPLOYMENT-AWS.md)
+#   AWS_SECRET_ACCESS_KEY
+#   S3_BUCKET_NAME         frontend bucket name
+#   CLOUDFRONT_DIST_ID     distribution ID, e.g. E1A2B3C4D5E6F7
+# Repository variables (optional, …→ Variables):
+#   AWS_REGION             bucket region (default ap-south-1)
+#   EC2_APP_DIR            repo checkout on EC2 (default $HOME/aideaflow)
+
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changed parts
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.backend == 'true' }}
+      frontend: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.frontend == 'true' }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: filter
+        if: github.event_name == 'push'
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            backend:
+              - 'backend/**'
+              - 'deploy/nginx/**'
+            frontend:
+              - 'frontend/**'
+
+  backend:
+    name: Backend → EC2
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Pull, install and reload PM2 on EC2
+        uses: appleboy/ssh-action@v1.2.0
+        env:
+          APP_DIR: ${{ vars.EC2_APP_DIR }}
+          BRANCH: ${{ github.ref_name }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          envs: APP_DIR,BRANCH
+          command_timeout: 15m
+          script: |
+            # Non-interactive SSH does not read ~/.bashrc, so load nvm (if Node was installed with it).
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+            set -e
+
+            cd "${APP_DIR:-$HOME/aideaflow}"
+            echo "Deploying $BRANCH in $(pwd) with node $(node -v)"
+            git fetch origin "$BRANCH"
+            git checkout "$BRANCH"
+            git pull --ff-only origin "$BRANCH"
+
+            cd backend
+            MONGOMS_DISABLE_POSTINSTALL=1 npm ci --omit=dev
+            pm2 reload ecosystem.config.cjs --update-env || pm2 start ecosystem.config.cjs
+            pm2 save
+
+            for i in $(seq 1 30); do
+              if curl -sf http://127.0.0.1:5000/api/health > /dev/null; then
+                echo "API healthy"; exit 0
+              fi
+              sleep 1
+            done
+            echo "API failed its health check" >&2
+            pm2 logs idealoop-api --lines 50 --nostream
+            exit 1
+
+  frontend:
+    name: Frontend → S3 + CloudFront
+    needs: [changes, backend]
+    # Runs when the frontend changed, unless a backend deploy in this run failed (skipped is fine).
+    if: always() && needs.changes.outputs.frontend == 'true' && needs.backend.result != 'failure' && needs.backend.result != 'cancelled'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install and build (static export → out/)
+        run: |
+          npm ci
+          npm run build
+        env:
+          # Empty = the UI calls /api on its own origin; CloudFront routes /api/* to EC2.
+          NEXT_PUBLIC_API_URL: ''
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Upload to S3 and invalidate CloudFront
+        run: bash scripts/deploy-s3.sh
+        env:
+          SKIP_BUILD: '1'
+          S3_BUCKET: ${{ secrets.S3_BUCKET_NAME }}
+          CLOUDFRONT_DISTRIBUTION_ID: ${{ secrets.CLOUDFRONT_DIST_ID }}

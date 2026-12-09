@@ -115,30 +115,20 @@ npm run dev                    # → http://localhost:3000
 
 Open **http://localhost:3000** and sign in with a demo account (§5). In dev, Next.js proxies `/api/*` to `API_PROXY_TARGET` (default `http://localhost:5000`), so no CORS setup is needed.
 
-### Deploying: Express API + static frontend on S3
+### Deploying: one CloudFront for UI + API (AWS free tier)
 
-> Step-by-step AWS free-tier guide (EC2 + PM2 + Nginx/Let's Encrypt, S3 + CloudFront): **[docs/DEPLOYMENT-AWS.md](docs/DEPLOYMENT-AWS.md)**
+> Step-by-step guide (EC2 + PM2 + Nginx, S3 + CloudFront, GitHub Actions): **[docs/DEPLOYMENT-AWS.md](docs/DEPLOYMENT-AWS.md)**
 
-The frontend is a **Next.js static export** (`output: 'export'`). `npm run build` writes plain HTML/JS/CSS to `frontend/out/`, with no Node server needed.
+```
+Browser ─HTTPS─▶ CloudFront ─┬─ *        ─▶ S3 (private, OAC): frontend/out/
+  https://dxxxx.cloudfront.net └─ /api/*  ─▶ EC2 :80 Nginx ─▶ PM2 → Express 127.0.0.1:5000
+```
 
-**URL scheme.** A static export cannot pre-render database IDs, so detail pages take the ID as a query string, e.g. `/employee/ideas/view/?id=…`, `/reviewer/projects/view/?id=…`, `/admin/implementation/view/?id=…`. Every route ends in `/` and is emitted as `<route>/index.html`. The API still stores notification links as `/employee/ideas/<id>`; the frontend translates them (`src/lib/routes.js → toAppHref`).
-
-1. **Backend (Express).** Run it anywhere Node runs (EC2, ECS/Fargate, Elastic Beanstalk, App Runner…) with HTTPS in front. Set:
-   - `NODE_ENV=production`, a strong `JWT_SECRET`, `MONGODB_URI`
-   - `CLIENT_ORIGIN` = the public frontend origin(s), comma-separated, e.g. `https://d1234abcd.cloudfront.net`
-2. **Build the frontend** with the API URL baked in (it is public, not a secret):
-   ```bash
-   cd frontend
-   NEXT_PUBLIC_API_URL=https://api.example.com/api npm run build
-   ```
-3. **Upload to S3:**
-   ```bash
-   S3_BUCKET=my-idealoop-frontend NEXT_PUBLIC_API_URL=https://api.example.com/api    CLOUDFRONT_DISTRIBUTION_ID=E123ABC npm run deploy:s3   # distribution id optional
-   ```
-   `_next/static/*` is uploaded with a 1-year immutable cache. HTML is uploaded with `max-age=0,must-revalidate` so new deploys show up immediately.
-4. **Serve it**, either way:
-   - **S3 static website hosting:** index document `index.html`, error document `404.html`, and public-read bucket policy. Note that the website endpoint is HTTP-only.
-   - **CloudFront + private bucket (recommended):** use an OAC on the REST origin and set the default root object to `index.html`. Attach `frontend/deploy/cloudfront-index-rewrite.js` as a *viewer-request* CloudFront Function, so `/admin/ideas/` resolves to `/admin/ideas/index.html`. Map 403/404 errors to `/404.html`. Query strings (`?id=`) need no forwarding, because the page reads them in the browser.
+- **Same origin, no CORS, no domain.** The UI and API share CloudFront's free HTTPS address. The frontend is built with `NEXT_PUBLIC_API_URL` **empty**, so it calls `/api` on its own origin.
+- **Frontend** is a **Next.js static export** (`output: 'export'`). `npm run build` writes plain HTML/JS/CSS to `frontend/out/`, and `npm run deploy:s3` uploads it with sensible cache headers and invalidates CloudFront.
+- **URL scheme.** A static export cannot pre-render database IDs, so detail pages take the ID as a query string, e.g. `/employee/ideas/view/?id=…`. Every route ends in `/` and is emitted as `<route>/index.html`. A CloudFront Function (`frontend/deploy/cloudfront-index-rewrite.js`) resolves `/route/` → `/route/index.html`. The API still stores notification links as `/employee/ideas/<id>`; the frontend translates them (`src/lib/routes.js → toAppHref`).
+- **Backend** runs under PM2 (`backend/ecosystem.config.cjs`) behind Nginx (`deploy/nginx/idealoop-api.conf`), bound to `127.0.0.1`.
+- **CI/CD.** `.github/workflows/deploy.yml` deploys on every push to `main`. It sends only the changed part: `backend/**` → EC2 over SSH, `frontend/**` → S3 + CloudFront.
 
 Preview the production build locally: `npm run build && npm start` (serves `out/` on :3000). Point `NEXT_PUBLIC_API_URL` at `http://localhost:5000/api` and include `http://localhost:3000` in the backend's `CLIENT_ORIGIN`.
 
