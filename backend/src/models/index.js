@@ -1,0 +1,16 @@
+module.exports = {
+  User: require('./User'),
+  Project: require('./Project'),
+  Idea: require('./Idea'),
+  IdeaEmbedding: require('./IdeaEmbedding'),
+  AIAnalysis: require('./AIAnalysis'),
+  DuplicateRelationship: require('./DuplicateRelationship'),
+  Review: require('./Review'),
+  Comment: require('./Comment'),
+  StatusHistory: require('./StatusHistory'),
+  Implementation: require('./Implementation'),
+  Milestone: require('./Milestone'),
+  ImpactMetric: require('./ImpactMetric'),
+  Notification: require('./Notification'),
+  AuditLog: require('./AuditLog'),
+};
