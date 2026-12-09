@@ -1,27 +1,35 @@
-const { User, Project } = require('../models');
-const { asyncHandler, ApiError, validate, escapeRegex } = require('../utils/errors');
+const { Op } = require('sequelize');
+const { User, ProjectMember } = require('../models');
+const { asyncHandler, ApiError, validate, escapeLike } = require('../utils/errors');
 const { audit } = require('../services/auditService');
 const { ROLES } = require('../utils/constants');
 
-// Keeps Project.employees/reviewers in sync with a user's assignedProjects
+const withProjects = (id) => User.findByPk(id, { include: [User.inc('assignedProjects', 'name code')] });
+
+async function projectIdsOf(userId) {
+  const rows = await ProjectMember.findAll({ where: { userId: String(userId) }, attributes: ['projectId'] });
+  return rows.map((r) => String(r.projectId));
+}
+
+// Sets the user's project memberships; the role decides employee vs reviewer membership.
 async function syncProjects(user, projectIds) {
-  const field = user.role === 'reviewer' ? 'reviewers' : 'employees';
-  const other = field === 'reviewers' ? 'employees' : 'reviewers';
-  await Project.updateMany({ [field]: user._id, _id: { $nin: projectIds } }, { $pull: { [field]: user._id } });
-  await Project.updateMany({ [other]: user._id }, { $pull: { [other]: user._id } });
-  if (projectIds.length) await Project.updateMany({ _id: { $in: projectIds } }, { $addToSet: { [field]: user._id } });
-  user.assignedProjects = projectIds;
-  await user.save();
+  const role = user.role === 'reviewer' ? 'reviewer' : 'employee';
+  const ids = [...new Set((projectIds || []).map(String))];
+  await ProjectMember.destroy({ where: { userId: user._id } });
+  if (ids.length) await ProjectMember.bulkCreate(ids.map((projectId) => ({ projectId, userId: user._id, role })));
 }
 
 exports.list = asyncHandler(async (req, res) => {
   const { role, department, status, q } = req.query;
-  const filter = {};
-  if (role) filter.role = role;
-  if (department) filter.department = department;
-  if (status) filter.isActive = status === 'active';
-  if (q) { const rx = new RegExp(escapeRegex(q), 'i'); filter.$or = [{ name: rx }, { email: rx }, { username: rx }]; }
-  const users = await User.find(filter).populate('assignedProjects', 'name code').sort({ role: 1, name: 1 });
+  const where = {};
+  if (role) where.role = role;
+  if (department) where.department = department;
+  if (status) where.isActive = status === 'active';
+  if (q) {
+    const like = { [Op.iLike]: `%${escapeLike(q)}%` };
+    where[Op.or] = [{ name: like }, { email: like }, { username: like }];
+  }
+  const users = await User.findAll({ where, include: [User.inc('assignedProjects', 'name code')], order: [['role', 'ASC'], ['name', 'ASC']] });
   res.json({ success: true, users });
 });
 
@@ -37,11 +45,11 @@ exports.create = asyncHandler(async (req, res) => {
   const user = await User.create({ name, username: username.toLowerCase(), email, password, role, department, title, isActive });
   if (role !== 'admin') await syncProjects(user, assignedProjects);
   await audit(req, 'user.create', 'User', user._id, { role });
-  res.status(201).json({ success: true, user: await User.findById(user._id).populate('assignedProjects', 'name code') });
+  res.status(201).json({ success: true, user: await withProjects(user._id) });
 });
 
 exports.update = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.params.id);
+  const user = await User.findByPk(req.params.id);
   if (!user) throw ApiError.notFound('User not found');
   const before = { role: user.role, isActive: user.isActive };
   ['name', 'email', 'department', 'title', 'username', 'permissions'].forEach((k) => {
@@ -62,10 +70,10 @@ exports.update = asyncHandler(async (req, res) => {
   }
   await user.save();
   if (Array.isArray(req.body.assignedProjects) || before.role !== user.role) {
-    await syncProjects(user, user.role === 'admin' ? [] : req.body.assignedProjects ?? user.assignedProjects.map(String));
+    await syncProjects(user, user.role === 'admin' ? [] : req.body.assignedProjects ?? (await projectIdsOf(user._id)));
   }
   await audit(req, 'user.update', 'User', user._id, { before, after: { role: user.role, isActive: user.isActive }, passwordReset: Boolean(req.body.password) });
-  res.json({ success: true, user: await User.findById(user._id).populate('assignedProjects', 'name code') });
+  res.json({ success: true, user: await withProjects(user._id) });
 });
 
 exports.setStatus = asyncHandler(async (req, res) => {
@@ -79,10 +87,10 @@ exports.assignRole = asyncHandler(async (req, res) => {
 });
 
 exports.assignProjects = asyncHandler(async (req, res) => {
-  const user = await User.findById(req.params.id);
+  const user = await User.findByPk(req.params.id);
   if (!user) throw ApiError.notFound('User not found');
   if (user.role === 'admin') throw ApiError.badRequest('Admins have organisation-wide access; project assignment is not needed');
   await syncProjects(user, req.body.projectIds || []);
   await audit(req, 'user.assign_projects', 'User', user._id, { projectIds: req.body.projectIds });
-  res.json({ success: true, user: await User.findById(user._id).populate('assignedProjects', 'name code') });
+  res.json({ success: true, user: await withProjects(user._id) });
 });

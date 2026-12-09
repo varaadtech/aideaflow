@@ -1,21 +1,22 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, ID, FK, text, textArray, date, oneOf } = require('./base');
 
-const projectSchema = new mongoose.Schema(
+class Project extends BaseModel {}
+
+Project.init(
   {
-    name: { type: String, required: true, trim: true, maxlength: 120 },
-    code: { type: String, required: true, unique: true, uppercase: true, trim: true },
-    description: { type: String, trim: true, default: '' },
-    department: { type: String, trim: true, default: 'General' },
-    owner: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    employees: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-    reviewers: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
-    startDate: Date,
-    endDate: Date,
-    status: { type: String, enum: ['active', 'on_hold', 'completed', 'archived'], default: 'active' },
-    strategicGoals: [{ type: String }], // used by the AI strategic-alignment criterion
-    color: { type: String, default: 'indigo' },
+    id: ID,
+    name: text('name', { allowNull: false, trim: true, validate: { len: { args: [1, 120], msg: 'Project name must be 1–120 characters' } } }),
+    code: text('code', { allowNull: false, unique: true, trim: true, upper: true }),
+    description: text('description', { allowNull: false, trim: true, defaultValue: '' }),
+    department: text('department', { allowNull: false, trim: true, defaultValue: 'General' }),
+    ownerId: FK(),
+    startDate: date(),
+    endDate: date(),
+    status: oneOf(['active', 'on_hold', 'completed', 'archived'], { defaultValue: 'active' }),
+    strategicGoals: textArray(), // used by the AI strategic-alignment criterion
+    color: text('color', { allowNull: false, defaultValue: 'indigo' }),
   },
-  { timestamps: true }
+  { sequelize, modelName: 'Project', tableName: 'projects' }
 );
 
-module.exports = mongoose.model('Project', projectSchema);
+module.exports = Project;

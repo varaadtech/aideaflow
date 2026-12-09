@@ -54,7 +54,7 @@ async function embedDraft({ title = '', body = '' }) {
 async function ensureIdeaEmbedding(idea, model = currentModel()) {
   const body = ideaText({ ...idea.toObject?.() ?? idea, title: '' });
   const textHash = crypto.createHash('sha1').update(`${idea.title}\n${body}`).digest('hex');
-  const existing = await IdeaEmbedding.findOne({ idea: idea._id, model });
+  const existing = await IdeaEmbedding.findOne({ where: { ideaId: idea._id, model } });
   if (existing && existing.textHash === textHash) return existing;
   let vector;
   let prov = 'demo';
@@ -63,11 +63,9 @@ async function ensureIdeaEmbedding(idea, model = currentModel()) {
     [vector] = await provider.embed([`${idea.title}\n${body}`]);
     prov = 'openai';
   }
-  return IdeaEmbedding.findOneAndUpdate(
-    { idea: idea._id, model },
-    { vector, provider: prov, dimensions: vector.length, textHash },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
-  );
+  const values = { vector, provider: prov, dimensions: vector.length, textHash };
+  if (existing) return existing.update(values);
+  return IdeaEmbedding.create({ idea: idea._id, model, ...values });
 }
 
 module.exports = { embedDraft, ensureIdeaEmbedding, ideaText, localVector, currentModel, LOCAL_MODEL };

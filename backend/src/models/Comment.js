@@ -1,14 +1,17 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, ID, FK, text, oneOf } = require('./base');
 
-const commentSchema = new mongoose.Schema(
+class Comment extends BaseModel {}
+
+Comment.init(
   {
-    idea: { type: mongoose.Schema.Types.ObjectId, ref: 'Idea', required: true, index: true },
-    author: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-    parent: { type: mongoose.Schema.Types.ObjectId, ref: 'Comment', default: null },
-    body: { type: String, required: true, trim: true, maxlength: 4000 },
-    kind: { type: String, enum: ['discussion', 'revision_response', 'review_note'], default: 'discussion' },
+    id: ID,
+    ideaId: FK(false),
+    authorId: FK(false),
+    parentId: FK(),
+    body: text('body', { allowNull: false, trim: true, validate: { len: { args: [1, 4000], msg: 'Comment must be 1–4000 characters' } } }),
+    kind: oneOf(['discussion', 'revision_response', 'review_note'], { defaultValue: 'discussion' }),
   },
-  { timestamps: true }
+  { sequelize, modelName: 'Comment', tableName: 'comments' }
 );
 
-module.exports = mongoose.model('Comment', commentSchema);
+module.exports = Comment;

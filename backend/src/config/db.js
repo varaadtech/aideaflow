@@ -1,40 +1,41 @@
-const mongoose = require('mongoose');
+const fs = require('fs');
+const path = require('path');
+const { Sequelize } = require('sequelize');
 const config = require('./env');
 
-let memoryServer = null;
+const SCHEMA_FILE = path.join(__dirname, '../../db/schema.sql');
+
+// The instance is created up front (models register against it at require time);
+// it only opens connections on first use.
+const sequelize = new Sequelize(config.databaseUrl || 'postgres://localhost/unconfigured', {
+  dialect: 'postgres',
+  logging: process.env.DB_LOG === 'true' ? console.log : false,
+  pool: { max: 10, min: 0, idle: 10000, acquire: 30000 },
+  dialectOptions: config.dbSsl ? { ssl: { require: true, rejectUnauthorized: false } } : {},
+  define: { underscored: true, freezeTableName: true },
+});
+
 let dbMode = 'unknown';
 
+/** Applies db/schema.sql. Every statement is idempotent (IF NOT EXISTS). */
+async function migrate() {
+  await sequelize.query(fs.readFileSync(SCHEMA_FILE, 'utf8'));
+}
+
 async function connectDB() {
-  mongoose.set('strictQuery', true);
-  if (config.mongoUri) {
-    try {
-      await mongoose.connect(config.mongoUri, { serverSelectionTimeoutMS: 5000 });
-      dbMode = 'mongodb';
-      console.log(`✓ MongoDB connected: ${mongoose.connection.host}/${mongoose.connection.name}`);
-      return dbMode;
-    } catch (err) {
-      console.warn(`✗ Could not connect to MONGODB_URI (${err.message})`);
-      if (!config.inMemoryFallback) throw err;
-    }
+  if (!config.databaseUrl) {
+    throw new Error('DATABASE_URL is not set. Example: postgres://idealoop:secret@127.0.0.1:5432/idealoop');
   }
-  if (!config.inMemoryFallback) throw new Error('MONGODB_URI is not set and in-memory fallback is disabled');
-  console.log('… Starting embedded in-memory MongoDB (demo mode — data resets on restart)');
-  // Windows cannot spawn executables from very long paths (e.g. deep node_modules/.cache),
-  // so keep the mongod binary in a short, shared user-level cache folder.
-  if (!process.env.MONGOMS_DOWNLOAD_DIR) {
-    process.env.MONGOMS_DOWNLOAD_DIR = require('path').join(require('os').homedir(), '.cache', 'mongodb-binaries');
-  }
-  const { MongoMemoryServer } = require('mongodb-memory-server');
-  memoryServer = await MongoMemoryServer.create();
-  await mongoose.connect(memoryServer.getUri(), { dbName: 'idea_log' });
-  dbMode = 'in-memory';
-  console.log('✓ In-memory MongoDB ready');
+  await sequelize.authenticate();
+  if (config.dbAutoMigrate) await migrate();
+  const [[info]] = await sequelize.query('SELECT current_database() AS db, current_user AS "user"');
+  dbMode = 'postgres';
+  console.log(`✓ PostgreSQL connected: ${info.user}@${info.db}${config.dbAutoMigrate ? ' (schema up to date)' : ''}`);
   return dbMode;
 }
 
 async function disconnectDB() {
-  await mongoose.disconnect();
-  if (memoryServer) await memoryServer.stop();
+  await sequelize.close();
 }
 
-module.exports = { connectDB, disconnectDB, getDbMode: () => dbMode };
+module.exports = { sequelize, connectDB, disconnectDB, migrate, getDbMode: () => dbMode };

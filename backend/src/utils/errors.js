@@ -36,3 +36,9 @@ function validate(body, rules) {
 module.exports = { ApiError, asyncHandler, validate };
 
 module.exports.escapeRegex = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Record ids are UUIDs (PostgreSQL). Used where an id or a human code (IDEA-001) may be passed.
+const UUID_RX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+module.exports.isId = (v) => v !== null && v !== undefined && UUID_RX.test(String(v));
+// Escapes LIKE/ILIKE wildcards so user input matches literally.
+module.exports.escapeLike = (s) => String(s).replace(/[\\%_]/g, '\\$&');

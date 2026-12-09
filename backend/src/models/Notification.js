@@ -1,18 +1,20 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, DataTypes, ID, FK, text, bool } = require('./base');
 
-const notificationSchema = new mongoose.Schema(
+class Notification extends BaseModel {}
+
+Notification.init(
   {
-    user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    type: { type: String, required: true }, // idea_submitted, review_comment, revision_requested, ...
-    title: { type: String, required: true },
-    message: { type: String, default: '' },
-    link: String, // frontend route
-    idea: { type: mongoose.Schema.Types.ObjectId, ref: 'Idea' },
-    project: { type: mongoose.Schema.Types.ObjectId, ref: 'Project' },
-    read: { type: Boolean, default: false },
+    id: ID,
+    userId: FK(false),
+    type: text('type', { allowNull: false }), // idea_submitted, review_comment, revision_requested, ...
+    title: text('title', { allowNull: false }),
+    message: text('message', { allowNull: false, defaultValue: '' }),
+    link: { type: DataTypes.TEXT }, // frontend route
+    ideaId: FK(),
+    projectId: FK(),
+    read: bool(false),
   },
-  { timestamps: true }
+  { sequelize, modelName: 'Notification', tableName: 'notifications' }
 );
-notificationSchema.index({ user: 1, read: 1, createdAt: -1 });
 
-module.exports = mongoose.model('Notification', notificationSchema);
+module.exports = Notification;

@@ -1,18 +1,21 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, DataTypes, ID, FK, text, json } = require('./base');
 
 // Organization-wide audit log of critical actions (auth, user/project admin, decisions, implementation).
-const auditLogSchema = new mongoose.Schema(
+class AuditLog extends BaseModel {}
+
+AuditLog.init(
   {
-    actor: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    actorName: String,
-    actorRole: String,
-    action: { type: String, required: true },
-    entity: String,
-    entityId: String,
-    details: mongoose.Schema.Types.Mixed,
-    ip: String,
+    id: ID,
+    actorId: FK(),
+    actorName: { type: DataTypes.TEXT },
+    actorRole: { type: DataTypes.TEXT },
+    action: text('action', { allowNull: false }),
+    entity: { type: DataTypes.TEXT },
+    entityId: { type: DataTypes.TEXT },
+    details: json(),
+    ip: { type: DataTypes.TEXT },
   },
-  { timestamps: true }
+  { sequelize, modelName: 'AuditLog', tableName: 'audit_logs' }
 );
 
-module.exports = mongoose.model('AuditLog', auditLogSchema);
+module.exports = AuditLog;

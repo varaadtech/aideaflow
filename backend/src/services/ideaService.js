@@ -1,13 +1,15 @@
 /**
  * Idea lifecycle orchestration: submission pipeline, AI analysis, status transitions.
  */
+const { Op } = require('sequelize');
 const { Idea, Project, AIAnalysis, DuplicateRelationship, StatusHistory, User } = require('../models');
+const { isId } = require('../utils/errors');
 const ai = require('./ai');
-const { notify, notifyAdmins, notifyProjectReviewers } = require('./notificationService');
+const { notify, notifyAdmins, notifyProjectReviewers, reviewerIds } = require('./notificationService');
 const { ideaText } = require('./ai/embeddingService');
 
 async function nextIdeaId() {
-  const last = await Idea.find({ ideaId: /^IDEA-\d+$/ }).select('ideaId').lean();
+  const last = await Idea.findAll({ where: { ideaId: { [Op.regexp]: '^IDEA-[0-9]+$' } }, attributes: ['ideaId'], raw: true });
   const max = last.reduce((m, i) => Math.max(m, Number(i.ideaId.split('-')[1]) || 0), 0);
   return `IDEA-${String(max + 1).padStart(3, '0')}`;
 }
@@ -22,8 +24,9 @@ async function recordStatus(idea, from, to, actor, note, at) {
     role: actor?.role || 'system',
     note,
   };
-  if (at) { doc.createdAt = at; doc.updatedAt = at; }
-  return StatusHistory.create([doc], { timestamps: !at }).then((r) => r[0]);
+  const h = await StatusHistory.create(doc);
+  if (at) await StatusHistory.backdate(h._id, at);
+  return h;
 }
 
 /**
@@ -31,17 +34,16 @@ async function recordStatus(idea, from, to, actor, note, at) {
  * Returns { evaluation, duplicates, suggestions }.
  */
 async function runFullAnalysis(idea, { requestedBy, forceDemo = false } = {}) {
-  const project = await Project.findById(idea.project);
+  const project = await Project.findByPk(idea.project);
   const draft = { title: idea.title, body: ideaText({ ...idea.toObject(), title: '' }), department: idea.department };
 
   // Service 1: embeddings + duplicates
   await ai.embeddings.ensureIdeaEmbedding(idea).catch((e) => console.warn('[ai] embedding store failed:', e.message));
   const dup = await ai.duplicates.findSimilar(draft, { excludeIdeaId: idea._id, limit: 5 });
-  await DuplicateRelationship.deleteMany({ idea: idea._id, status: 'detected' });
+  await DuplicateRelationship.destroy({ where: { ideaId: idea._id, status: 'detected' } });
   for (const m of dup.matches) {
-    await DuplicateRelationship.findOneAndUpdate(
-      { idea: idea._id, relatedIdea: m.ideaRef },
-      {
+    // Upsert on (idea, relatedIdea); an existing row keeps its status (linked / merge_proposed / dismissed).
+    const values = {
         similarity: m.similarity,
         relationship: m.relationship,
         method: dup.method,
@@ -51,9 +53,10 @@ async function runFullAnalysis(idea, { requestedBy, forceDemo = false } = {}) {
         additionalValue: m.additionalValue,
         combinationSuggestion: m.combinationSuggestion,
         provider: dup.explanationProvider,
-      },
-      { upsert: true, setDefaultsOnInsert: true }
-    );
+    };
+    const existing = await DuplicateRelationship.findOne({ where: { ideaId: idea._id, relatedIdeaId: m.ideaRef } });
+    if (existing) await existing.update(values);
+    else await DuplicateRelationship.create({ idea: idea._id, relatedIdea: m.ideaRef, ...values });
   }
   const top = dup.matches[0];
 
@@ -132,19 +135,18 @@ async function submitIdea(idea, actor, { resubmission = false, note } = {}) {
   return analysis;
 }
 
-/** Accepts a Mongo id or a human-readable code such as IDEA-001 */
-async function findIdea(idOrCode) {
-  if (require('mongoose').isValidObjectId(idOrCode)) return Idea.findById(idOrCode);
-  return Idea.findOne({ ideaId: String(idOrCode).toUpperCase() });
+/** Accepts a record id (UUID) or a human-readable code such as IDEA-001 */
+async function findIdea(idOrCode, options = {}) {
+  if (isId(idOrCode)) return Idea.findByPk(String(idOrCode), options);
+  return Idea.findOne({ where: { ideaId: String(idOrCode).toUpperCase() }, ...options });
 }
 
 async function latestAnalysis(ideaId, type) {
-  return AIAnalysis.findOne({ idea: ideaId, type }).sort({ createdAt: -1 });
+  return AIAnalysis.findOne({ where: { ideaId: String(ideaId), type }, order: [['createdAt', 'DESC']] });
 }
 
 async function reviewerIdsFor(projectId) {
-  const p = await Project.findById(projectId).select('reviewers');
-  return p ? p.reviewers : [];
+  return reviewerIds(projectId);
 }
 
 module.exports = { findIdea, nextIdeaId, recordStatus, runFullAnalysis, submitIdea, latestAnalysis, reviewerIdsFor, User };

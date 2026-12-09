@@ -4,6 +4,8 @@ const { accessibleProjectIds } = require('../middleware/auth');
 const { findIdea } = require('../services/ideaService');
 const { notify, notifyProjectReviewers } = require('../services/notificationService');
 
+const AUTHOR = () => Comment.inc('author', 'name role department');
+
 async function ideaFor(req) {
   const idea = await findIdea(req.params.ideaId);
   if (!idea) throw ApiError.notFound('Idea not found');
@@ -16,7 +18,7 @@ async function ideaFor(req) {
 
 exports.list = asyncHandler(async (req, res) => {
   const idea = await ideaFor(req);
-  const comments = await Comment.find({ idea: idea._id }).populate('author', 'name role department').sort({ createdAt: 1 });
+  const comments = await Comment.findAll({ where: { ideaId: idea._id }, include: [AUTHOR()], order: [['createdAt', 'ASC']] });
   res.json({ success: true, comments });
 });
 
@@ -29,11 +31,11 @@ exports.create = asyncHandler(async (req, res) => {
   let kind = req.body.kind || 'discussion';
   if (req.user.role === 'employee' && kind === 'review_note') kind = 'discussion';
   if (req.body.parent) {
-    const parent = await Comment.findOne({ _id: req.body.parent, idea: idea._id });
+    const parent = await Comment.findOne({ where: { id: String(req.body.parent), ideaId: idea._id } });
     if (!parent) throw ApiError.badRequest('Parent comment not found on this idea');
   }
   const comment = await Comment.create({ idea: idea._id, author: req.user._id, body, parent: req.body.parent || null, kind });
-  await comment.populate('author', 'name role department');
+  await comment.attach(AUTHOR());
 
   const isOwner = String(idea.submittedBy) === String(req.user._id);
   if (isOwner) {
@@ -57,4 +59,3 @@ exports.create = asyncHandler(async (req, res) => {
   }
   res.status(201).json({ success: true, comment });
 });
-

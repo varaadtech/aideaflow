@@ -1,18 +1,19 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, DataTypes, ID, FK, text, oneOf } = require('./base');
 
-// One embedding per idea per model. Atlas users can add a vector index on `vector`
-// named "idea_embedding_index" and set VECTOR_SEARCH=atlas.
-const ideaEmbeddingSchema = new mongoose.Schema(
+// One embedding per idea per model. Similarity is computed in the application.
+class IdeaEmbedding extends BaseModel {}
+
+IdeaEmbedding.init(
   {
-    idea: { type: mongoose.Schema.Types.ObjectId, ref: 'Idea', required: true, index: true },
-    model: { type: String, required: true }, // e.g. text-embedding-3-small or local-concept-v1
-    provider: { type: String, enum: ['openai', 'demo'], required: true },
-    dimensions: Number,
-    vector: { type: [Number], required: true },
-    textHash: String,
+    id: ID,
+    ideaId: FK(false),
+    model: text('model', { allowNull: false }), // e.g. text-embedding-3-small or local-concept-v1
+    provider: oneOf(['openai', 'demo']),
+    dimensions: { type: DataTypes.INTEGER },
+    vector: { type: DataTypes.ARRAY(DataTypes.DOUBLE), allowNull: false },
+    textHash: { type: DataTypes.TEXT },
   },
-  { timestamps: true }
+  { sequelize, modelName: 'IdeaEmbedding', tableName: 'idea_embeddings' }
 );
-ideaEmbeddingSchema.index({ idea: 1, model: 1 }, { unique: true });
 
-module.exports = mongoose.model('IdeaEmbedding', ideaEmbeddingSchema);
+module.exports = IdeaEmbedding;

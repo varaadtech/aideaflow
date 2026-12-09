@@ -1,16 +1,12 @@
 /**
- * CLI: npm run seed — wipes and re-seeds the database configured in MONGODB_URI.
- * (With the in-memory database, seeding happens automatically on server start.)
+ * CLI: npm run seed — wipes and re-seeds the PostgreSQL database in DATABASE_URL.
+ * (The API also seeds an empty database on start when AUTO_SEED=true.)
  */
 const config = require('../config/env');
 const { connectDB, disconnectDB } = require('../config/db');
 const { seed } = require('./seedData');
 
 (async () => {
-  if (!config.mongoUri) {
-    console.warn('⚠ MONGODB_URI is empty: this seeds an in-memory database that disappears when the script exits.');
-    console.warn('  The API server seeds its own in-memory database automatically on start.');
-  }
   await connectDB();
   await seed();
   await disconnectDB();

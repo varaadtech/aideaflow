@@ -1,38 +1,45 @@
-const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
+const { BaseModel, sequelize, ID, text, textArray, bool, date, oneOf } = require('./base');
 const { ROLES } = require('../utils/constants');
 
-const userSchema = new mongoose.Schema(
+class User extends BaseModel {
+  comparePassword(candidate) {
+    return bcrypt.compare(candidate, this.getDataValue('password'));
+  }
+
+  toSafeJSON() {
+    return this.toJSON();
+  }
+}
+User.hidden = ['password'];
+
+User.init(
   {
-    name: { type: String, required: true, trim: true, maxlength: 120 },
-    username: { type: String, required: true, unique: true, lowercase: true, trim: true, match: /^[a-z0-9._-]{3,40}$/ },
-    email: { type: String, required: true, unique: true, lowercase: true, trim: true, match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/ },
-    password: { type: String, required: true, minlength: 8, select: false },
-    role: { type: String, enum: ROLES, required: true, default: 'employee' },
-    department: { type: String, trim: true, default: 'General' },
-    title: { type: String, trim: true, default: '' },
-    assignedProjects: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Project' }],
-    isActive: { type: Boolean, default: true },
-    permissions: [{ type: String }], // optional fine-grained extras, e.g. "implementation:manage"
-    lastLoginAt: Date,
+    id: ID,
+    name: text('name', { allowNull: false, trim: true, validate: { len: { args: [1, 120], msg: 'Name must be 1–120 characters' } } }),
+    username: text('username', { allowNull: false, unique: true, trim: true, lower: true, validate: { is: { args: /^[a-z0-9._-]{3,40}$/, msg: 'Username: 3–40 letters, numbers, dots, dashes' } } }),
+    email: text('email', { allowNull: false, unique: true, trim: true, lower: true, validate: { is: { args: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, msg: 'Enter a valid email' } } }),
+    password: text('password', { allowNull: false, validate: { len: { args: [8, 200], msg: 'Password must be at least 8 characters' } } }),
+    role: oneOf(ROLES, { defaultValue: 'employee' }),
+    department: text('department', { allowNull: false, trim: true, defaultValue: 'General' }),
+    title: text('title', { allowNull: false, trim: true, defaultValue: '' }),
+    isActive: bool(true),
+    permissions: textArray(), // optional fine-grained extras, e.g. "implementation:manage"
+    lastLoginAt: date(),
   },
-  { timestamps: true }
+  {
+    sequelize,
+    modelName: 'User',
+    tableName: 'users',
+    // Like Mongoose `select: false`: the hash is only loaded via User.scope('withPassword').
+    defaultScope: { attributes: { exclude: ['password'] } },
+    scopes: { withPassword: {} },
+    hooks: {
+      beforeSave: async (user) => {
+        if (user.changed('password')) user.setDataValue('password', await bcrypt.hash(user.getDataValue('password'), 10));
+      },
+    },
+  }
 );
 
-userSchema.pre('save', async function hashPassword(next) {
-  if (!this.isModified('password')) return next();
-  this.password = await bcrypt.hash(this.password, 10);
-  next();
-});
-
-userSchema.methods.comparePassword = function comparePassword(candidate) {
-  return bcrypt.compare(candidate, this.password);
-};
-
-userSchema.methods.toSafeJSON = function toSafeJSON() {
-  const o = this.toObject();
-  delete o.password;
-  return o;
-};
-
-module.exports = mongoose.model('User', userSchema);
+module.exports = User;

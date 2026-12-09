@@ -12,7 +12,7 @@ const bool = (extra = {}) => ({ type: 'boolean', ...extra });
 const arr = (items, extra = {}) => ({ type: 'array', items, ...extra });
 const obj = (properties, required, extra = {}) => ({ type: 'object', properties, ...(required ? { required } : {}), ...extra });
 const ref = (name) => ({ $ref: `#/components/schemas/${name}` });
-const ids = arr(str({ description: 'MongoDB ObjectId' }));
+const ids = arr(str({ description: 'Record id (UUID)', format: 'uuid' }));
 
 const ACCESS = {
   public: 'Public — no token needed.',
@@ -25,8 +25,8 @@ const ACCESS = {
 
 const path = (name, description) => ({ name, in: 'path', required: true, schema: str(), description });
 const query = (name, schema, description) => ({ name, in: 'query', required: false, schema, description });
-const ideaParam = (name = 'id') => path(name, 'Idea MongoDB _id');
-const ideaRefParam = path('ideaId', 'Idea MongoDB _id or idea code (e.g. IDEA-006)');
+const ideaParam = (name = 'id') => path(name, 'Idea id (UUID) or idea code (e.g. IDEA-006)');
+const ideaRefParam = path('ideaId', 'Idea id (UUID) or idea code (e.g. IDEA-006)');
 
 const okResponse = (description = 'Success') => ({
   description,
@@ -104,7 +104,7 @@ const paths = {
   '/health': {
     get: op({
       tag: T.system, access: 'public', summary: 'Health check',
-      description: 'Server status, database mode (`memory` or `mongodb`) and AI mode (`openai` or `demo`).',
+      description: 'Server status, database (`postgres`) and AI mode (`openai` or `demo`).',
       ok: { description: 'Healthy', content: { 'application/json': { example: { success: true, status: 'ok', db: 'memory', ai: { mode: 'demo', provider: 'demo', models: {} } } } } },
     }),
   },

@@ -6,7 +6,7 @@ One CloudFront distribution serves both the UI and the API on the same free HTTP
                                   ┌─ default (*)  ──OAC──▶  S3 bucket (private): frontend/out/*
  Browser ──HTTPS──▶ CloudFront ───┤
    https://dxxxx.cloudfront.net   └─ /api/*  ──HTTP :80──▶  EC2: Nginx ──▶ PM2 → Express 127.0.0.1:5000
-                                                                                   └──▶ MongoDB Atlas (M0)
+                                                                                   └──▶ PostgreSQL (same EC2, localhost:5432)
 ```
 
 **Why this setup:**
@@ -37,8 +37,8 @@ One CloudFront distribution serves both the UI and the API on the same free HTTP
 | Item | Notes |
 |---|---|
 | **Elastic IP** on the instance | **Required.** The EC2 public DNS changes on every stop/start, which would break the CloudFront origin and the `EC2_HOST` secret. Allocate one, associate it, and use the matching DNS name `ec2-<ip-dashed>.<region>.compute.amazonaws.com`. The free tier includes 750 h/month of one public IPv4 for 12 months. |
-| **MongoDB Atlas M0** (free) | Add the Elastic IP to Atlas → Network Access. Don't use the in-memory database in production: data is lost on restart, and it uses about 300 MB of a 1 GB instance. |
-| **Node.js ≥ 20.9, git, pm2** on EC2 | `node -v` |
+| **PostgreSQL** on the instance | Already installed (Ubuntu 24.04 ships PostgreSQL 16). It listens on `localhost` only by default — keep it that way; **don't open 5432** in the security group. |
+| **Ubuntu 24.04, Node.js 22 LTS, git, PM2** on EC2 | `node -v` (≥ 20.9). After upgrading Node, see the PM2 note in §3. |
 | **Repo cloned on EC2** at `~/aideaflow` | If the repo is private, `git pull` must work without a password. Add an SSH **deploy key** (read-only) to the repo and clone via `git@github.com:…`. |
 
 ## 2. EC2 security group
@@ -55,7 +55,14 @@ Notes:
 
 ## 3. EC2 one-time setup
 
-SSH in (`ubuntu@<ip>` on Ubuntu, `ec2-user@<ip>` on Amazon Linux).
+SSH in as `ubuntu@<ip>`.
+
+**Database and role** (once):
+```bash
+sudo -u postgres psql -c "CREATE ROLE idealoop LOGIN PASSWORD '<strong-password>';" -c "CREATE DATABASE idealoop OWNER idealoop;"
+psql "postgres://idealoop:<strong-password>@127.0.0.1:5432/idealoop" -c "select 1"   # connection check
+```
+The API creates its tables on first start (`DB_AUTO_MIGRATE=true`), or run `npm run db:migrate` in `backend/`.
 
 **Swap.** Recommended on 1 GB instances:
 ```bash
@@ -73,8 +80,8 @@ cp .env.example .env && nano .env
 NODE_ENV=production
 PORT=5000
 HOST=127.0.0.1                       # only Nginx can reach Node
-MONGODB_URI=mongodb+srv://USER:PASS@cluster0.xxxxx.mongodb.net/idealoop?retryWrites=true&w=majority
-USE_IN_MEMORY_DB_FALLBACK=false
+DATABASE_URL=postgres://idealoop:<strong-password>@127.0.0.1:5432/idealoop
+DB_AUTO_MIGRATE=true
 AUTO_SEED=true                       # demo data on an empty DB, see the warning below
 JWT_SECRET=<output of: openssl rand -hex 48>
 AI_MODE=auto
@@ -87,7 +94,7 @@ CLIENT_ORIGIN=https://dxxxx.cloudfront.net   # harmless; same-origin requests do
 
 **First start with PM2, plus start on boot:**
 ```bash
-MONGOMS_DISABLE_POSTINSTALL=1 npm ci --omit=dev
+npm ci --omit=dev
 pm2 start ecosystem.config.cjs           # process name: idealoop-api
 curl -s http://127.0.0.1:5000/api/health # {"success":true,"status":"ok",...}
 pm2 startup                              # run the "sudo env PATH=..." line it prints
@@ -95,6 +102,15 @@ pm2 save
 pm2 install pm2-logrotate
 ```
 [`backend/ecosystem.config.cjs`](../backend/ecosystem.config.cjs) runs one instance, because reminders are scheduled in-process. It restarts the process if memory goes above 450 MB.
+
+> **After upgrading Node (e.g. 18 → 22):** PM2's daemon and its systemd unit still point at the old Node binary. Run:
+> ```bash
+> sudo npm i -g pm2@latest && pm2 update      # restart the PM2 daemon under the new Node
+> pm2 unstartup systemd                      # then run the sudo line it prints
+> pm2 startup                                # then run the sudo line it prints
+> cd ~/aideaflow/backend && npm ci --omit=dev && pm2 reload idealoop-api && pm2 save
+> ```
+> Check with `pm2 show idealoop-api | grep "node.js version"`.
 
 ## 4. Nginx (HTTP only; CloudFront handles HTTPS)
 
@@ -285,3 +301,4 @@ Nothing else changes, because the API stays at `/api` on the same origin.
 | Backend job: `git pull` asks for credentials | The repo is private. Set up a deploy key on EC2 (§1). |
 | Backend job: `Not possible to fast-forward` | Someone edited tracked files on the server. Run `git status` there, discard the edits, and keep config in `backend/.env`. |
 | API exits with `JWT_SECRET must be set in production` | Set it in `backend/.env`, then run `pm2 restart idealoop-api --update-env`. |
+| API exits with `DATABASE_URL is not set` / `password authentication failed` / `ECONNREFUSED 127.0.0.1:5432` | Check `DATABASE_URL` in `backend/.env` (URL-encode special characters in the password), that the role/database from §3 exist, and `sudo systemctl status postgresql`. Test with `psql "$DATABASE_URL" -c "select 1"`. |

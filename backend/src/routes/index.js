@@ -1,4 +1,5 @@
 const express = require('express');
+const { Op } = require('sequelize');
 const { protect, authorize } = require('../middleware/auth');
 const auth = require('../controllers/authController');
 const users = require('../controllers/userController');
@@ -10,7 +11,7 @@ const impl = require('../controllers/implementationController');
 const analytics = require('../controllers/analyticsController');
 const notifications = require('../controllers/notificationController');
 const { AuditLog } = require('../models');
-const { asyncHandler } = require('../utils/errors');
+const { asyncHandler, escapeLike } = require('../utils/errors');
 const aiProvider = require('../services/ai/provider');
 const { getDbMode } = require('../config/db');
 
@@ -22,9 +23,10 @@ const REVIEWER = authorize('reviewer', 'admin');
 r.get('/health', (req, res) => res.json({ success: true, status: 'ok', db: getDbMode(), ai: aiProvider.status() }));
 r.get('/system/ai-status', protect, (req, res) => res.json({ success: true, ai: aiProvider.status() }));
 r.get('/audit', protect, ADMIN, asyncHandler(async (req, res) => {
-  const filter = {};
-  if (req.query.action) filter.action = new RegExp(`^${String(req.query.action).replace(/[^\w.]/g, '')}`);
-  res.json({ success: true, logs: await AuditLog.find(filter).sort({ createdAt: -1 }).limit(Math.min(Number(req.query.limit) || 200, 1000)) });
+  const where = {};
+  if (req.query.action) where.action = { [Op.like]: `${escapeLike(String(req.query.action).replace(/[^\w.]/g, ''))}%` };
+  const logs = await AuditLog.findAll({ where, order: [['createdAt', 'DESC']], limit: Math.min(Number(req.query.limit) || 200, 1000) });
+  res.json({ success: true, logs });
 }));
 
 // Auth
