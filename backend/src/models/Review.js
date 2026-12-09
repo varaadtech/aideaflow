@@ -1,20 +1,23 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, DataTypes, ID, FK, text, textArray, num, oneOf } = require('./base');
 
 // Immutable audit trail of reviewer decisions. Never updated or deleted by the API.
-const reviewSchema = new mongoose.Schema(
+class Review extends BaseModel {}
+
+Review.init(
   {
-    idea: { type: mongoose.Schema.Types.ObjectId, ref: 'Idea', required: true, index: true },
-    reviewer: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    reviewerName: String,
-    reviewerRole: String,
-    action: { type: String, enum: ['move_to_under_review', 'approve', 'reject', 'request_revision', 'park'], required: true },
-    comments: { type: String, trim: true, default: '' },
-    revisionItems: [String],
-    previousStatus: String,
-    newStatus: String,
-    aiScoreAtDecision: Number,
+    id: ID,
+    ideaId: FK(false),
+    reviewerId: FK(false),
+    reviewerName: { type: DataTypes.TEXT },
+    reviewerRole: { type: DataTypes.TEXT },
+    action: oneOf(['move_to_under_review', 'approve', 'reject', 'request_revision', 'park']),
+    comments: text('comments', { allowNull: false, trim: true, defaultValue: '' }),
+    revisionItems: textArray(),
+    previousStatus: { type: DataTypes.TEXT },
+    newStatus: { type: DataTypes.TEXT },
+    aiScoreAtDecision: num(),
   },
-  { timestamps: true }
+  { sequelize, modelName: 'Review', tableName: 'reviews' }
 );
 
-module.exports = mongoose.model('Review', reviewSchema);
+module.exports = Review;

@@ -1,15 +1,17 @@
 /**
  * AI SERVICE 1 (part B): duplicate / overlap detection.
- * 1) embed the idea  2) cosine similarity vs. stored idea embeddings (in-app or Atlas $vectorSearch)
+ * 1) embed the idea  2) cosine similarity vs. stored idea embeddings (computed in the app)
  * 3) classify relationship by configurable thresholds (signals only, never a verdict)
  * 4) ask the reasoning model (or the deterministic demo explainer) to explain the overlap.
  */
+const { Op } = require('sequelize');
 const config = require('../../config/env');
 const provider = require('./provider');
 const { embedDraft, ensureIdeaEmbedding, ideaText, LOCAL_MODEL } = require('./embeddingService');
 const { cosine, detectConcepts, firstSentence } = require('./text');
 const { CONCEPTS } = require('./knowledge');
 const { Idea, IdeaEmbedding } = require('../../models');
+const { isId } = require('../../utils/errors');
 
 const GENERIC = new Set(['time', 'test']);
 const label = (k) => CONCEPTS[k]?.label || k;
@@ -91,14 +93,6 @@ async function liveExplain(draft, matches) {
   });
 }
 
-async function atlasSearch(vector, model, excludeId, limit) {
-  const rows = await IdeaEmbedding.aggregate([
-    { $vectorSearch: { index: 'idea_embedding_index', path: 'vector', queryVector: vector, numCandidates: 200, limit: limit * 4, filter: { model } } },
-    { $project: { idea: 1, score: { $meta: 'vectorSearchScore' } } },
-  ]);
-  return rows.filter((r) => String(r.idea) !== String(excludeId || ''));
-}
-
 /**
  * Find ideas similar to a draft. draft = { title, body } ; returns { method, model, provider, matches[] }
  */
@@ -106,38 +100,31 @@ async function findSimilar(draft, { excludeIdeaId, limit = 5, explain = true } =
   const emb = await embedDraft(draft);
   const model = emb.model;
   const t = thresholdsFor(model);
-  const candidates = await Idea.find({ status: { $ne: 'draft' }, ...(excludeIdeaId ? { _id: { $ne: excludeIdeaId } } : {}) })
-    .populate('project', 'name code')
-    .populate('submittedBy', 'name department');
+  const candidates = await Idea.findAll({
+    where: { status: { [Op.ne]: 'draft' }, ...(isId(excludeIdeaId) ? { id: { [Op.ne]: String(excludeIdeaId) } } : {}) },
+    include: [Idea.inc('project', 'name code'), Idea.inc('submittedBy', 'name department')],
+    order: [['createdAt', 'ASC']],
+  });
 
   let scored = [];
-  if (config.ai.vectorSearch === 'atlas' && model !== LOCAL_MODEL) {
-    try {
-      const rows = await atlasSearch(emb.vector, model, excludeIdeaId, limit);
-      const byId = new Map(candidates.map((c) => [String(c._id), c]));
-      scored = rows.filter((r) => byId.has(String(r.idea))).map((r) => ({ idea: byId.get(String(r.idea)), similarity: r.score }));
-    } catch (e) {
-      console.warn(`[ai] Atlas vector search unavailable (${e.message}); using in-app cosine similarity`);
-    }
-  }
-  if (!scored.length) {
+  {
     // In-app cosine similarity. Make sure every candidate has an embedding for this model.
     if (model !== LOCAL_MODEL) {
-      const existing = await IdeaEmbedding.find({ model, idea: { $in: candidates.map((c) => c._id) } }).select('idea');
+      const existing = await IdeaEmbedding.findAll({ where: { model, ideaId: candidates.map((c) => c._id) }, attributes: ['id', 'ideaId'] });
       const have = new Set(existing.map((e) => String(e.idea)));
       const missing = candidates.filter((c) => !have.has(String(c._id)));
       if (missing.length) {
         const vectors = await provider.embed(missing.map((c) => `${c.title}\n${ideaText({ ...c.toObject(), title: '' })}`));
         await Promise.all(
           missing.map((c, i) =>
-            IdeaEmbedding.findOneAndUpdate({ idea: c._id, model }, { vector: vectors[i], provider: 'openai', dimensions: vectors[i].length }, { upsert: true })
+            IdeaEmbedding.create({ idea: c._id, model, vector: vectors[i], provider: 'openai', dimensions: vectors[i].length })
           )
         );
       }
     } else {
       await Promise.all(candidates.map((c) => ensureIdeaEmbedding(c, model)));
     }
-    const embs = await IdeaEmbedding.find({ model, idea: { $in: candidates.map((c) => c._id) } });
+    const embs = await IdeaEmbedding.findAll({ where: { model, ideaId: candidates.map((c) => c._id) } });
     const vecById = new Map(embs.map((e) => [String(e.idea), e.vector]));
     scored = candidates
       .filter((c) => vecById.has(String(c._id)))

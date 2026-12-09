@@ -1,4 +1,4 @@
-const { Idea, Review, Implementation, Project } = require('../models');
+const { Idea, Review, Implementation, Project, ProjectMember, EMBED } = require('../models');
 const { asyncHandler, ApiError } = require('../utils/errors');
 const { assertProjectAccess, accessibleProjectIds } = require('../middleware/auth');
 const { REVIEW_ACTIONS, STATUS_LABELS } = require('../utils/constants');
@@ -23,8 +23,7 @@ async function decide(req, res, forcedAction) {
   const action = forcedAction || req.body.action;
   const rule = REVIEW_ACTIONS[action];
   if (!rule) throw ApiError.badRequest(`Unknown action. Use one of: ${Object.keys(REVIEW_ACTIONS).join(', ')}`);
-  const found = await findIdea(req.params.ideaId);
-  const idea = found && (await found.populate('submittedBy', 'name'));
+  const idea = await findIdea(req.params.ideaId, { include: [Idea.inc('submittedBy', 'name'), ...EMBED.idea()] });
   if (!idea) throw ApiError.notFound('Idea not found');
   await assertProjectAccess(req.user, idea.project);
   if (String(idea.submittedBy._id) === String(req.user._id)) throw ApiError.forbidden('You cannot review your own idea');
@@ -68,7 +67,7 @@ async function decide(req, res, forcedAction) {
 
   if (action === 'approve') {
     // Approved ideas enter implementation tracking (Not Started) for the admin to plan.
-    const existing = await Implementation.findOne({ idea: idea._id });
+    const existing = await Implementation.findOne({ where: { ideaId: idea._id } });
     if (!existing) await Implementation.create({ idea: idea._id, status: 'not_started', createdBy: req.user._id });
     await notifyAdmins({ type: 'idea_approved', title: 'Idea approved — plan implementation', message: `${idea.ideaId} “${idea.title}” approved by ${req.user.name}`, link: `/admin/implementation/${idea._id}`, idea: idea._id, project: idea.project }, req.user._id);
   }
@@ -88,22 +87,29 @@ exports.history = asyncHandler(async (req, res) => {
   if (!idea) throw ApiError.notFound('Idea not found');
   if (req.user.role === 'employee' && String(idea.submittedBy) !== String(req.user._id)) throw ApiError.forbidden();
   if (req.user.role === 'reviewer') await assertProjectAccess(req.user, idea.project);
-  const reviews = await Review.find({ idea: idea._id }).populate('reviewer', 'name role').sort({ createdAt: 1 });
+  const reviews = await Review.findAll({ where: { ideaId: idea._id }, include: [Review.inc('reviewer', 'name role')], order: [['createdAt', 'ASC']] });
   res.json({ success: true, reviews });
 });
 
 // GET /api/reviews/mine — reviewer's own decision history (admin: all, filterable by reviewer)
 exports.mine = asyncHandler(async (req, res) => {
-  const filter = req.user.role === 'admin' ? (req.query.reviewer ? { reviewer: req.query.reviewer } : {}) : { reviewer: req.user._id };
-  if (req.query.action) filter.action = req.query.action;
+  const where = req.user.role === 'admin' ? (req.query.reviewer ? { reviewerId: String(req.query.reviewer) } : {}) : { reviewerId: req.user._id };
+  if (req.query.action) where.action = req.query.action;
   if (req.user.role === 'reviewer') {
     const ids = await accessibleProjectIds(req.user);
-    const ideas = await Idea.find({ project: { $in: ids } }).select('_id');
-    filter.idea = { $in: ideas.map((i) => i._id) };
+    const ideas = await Idea.findAll({ where: { projectId: ids }, attributes: ['id'] });
+    where.ideaId = ideas.map((i) => i._id);
   }
-  const reviews = await Review.find(filter)
-    .populate({ path: 'idea', select: 'ideaId title status project submittedBy aiScore', populate: [{ path: 'project', select: 'name' }, { path: 'submittedBy', select: 'name' }] })
-    .sort({ createdAt: -1 })
-    .limit(300);
-  res.json({ success: true, reviews, projects: await Project.find(req.user.role === 'admin' ? {} : { reviewers: req.user._id }).select('name') });
+  const reviews = await Review.findAll({
+    where,
+    include: [Review.inc('idea', 'ideaId title status project submittedBy aiScore', [Idea.inc('project', 'name'), Idea.inc('submittedBy', 'name')])],
+    order: [['createdAt', 'DESC']],
+    limit: 300,
+  });
+  let projectWhere = {};
+  if (req.user.role !== 'admin') {
+    const mine = await ProjectMember.findAll({ where: { userId: req.user._id, role: 'reviewer' }, attributes: ['projectId'] });
+    projectWhere = { id: mine.map((m) => String(m.projectId)) };
+  }
+  res.json({ success: true, reviews, projects: await Project.findAll({ where: projectWhere, attributes: Project.fields('name') }) });
 });

@@ -28,7 +28,7 @@ function status() {
     provider: live ? 'openai' : 'demo',
     reasoningModel: live ? ai.reasoningModel : 'demo-deterministic-v1',
     embeddingModel: live ? ai.embeddingModel : 'local-concept-v1',
-    vectorSearch: ai.vectorSearch,
+    vectorSearch: 'app', // cosine similarity computed in the API over idea_embeddings
     reason,
   };
 }

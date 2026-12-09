@@ -1,16 +1,19 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, DataTypes, ID, FK } = require('./base');
 
-const statusHistorySchema = new mongoose.Schema(
+class StatusHistory extends BaseModel {}
+
+StatusHistory.init(
   {
-    idea: { type: mongoose.Schema.Types.ObjectId, ref: 'Idea', required: true, index: true },
-    from: String,
-    to: { type: String, required: true },
-    changedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    changedByName: String,
-    role: String, // employee | reviewer | admin | system
-    note: String,
+    id: ID,
+    ideaId: FK(false),
+    from: { type: DataTypes.TEXT, field: 'from_status' },
+    to: { type: DataTypes.TEXT, allowNull: false, field: 'to_status' },
+    changedById: FK(),
+    changedByName: { type: DataTypes.TEXT },
+    role: { type: DataTypes.TEXT }, // employee | reviewer | admin | system
+    note: { type: DataTypes.TEXT },
   },
-  { timestamps: true }
+  { sequelize, modelName: 'StatusHistory', tableName: 'status_history' }
 );
 
-module.exports = mongoose.model('StatusHistory', statusHistorySchema);
+module.exports = StatusHistory;

@@ -5,6 +5,7 @@
  */
 const config = require('../config/env');
 const M = require('../models');
+const { sequelize } = require('../config/db');
 const provider = require('../services/ai/provider');
 const { runFullAnalysis } = require('../services/ideaService');
 
@@ -17,8 +18,14 @@ const ago = (d, h = 10) => {
 const ahead = (d) => new Date(Date.now() + d * DAY);
 
 async function backdate(Model, id, createdAt, updatedAt = createdAt) {
-  await Model.collection.updateOne({ _id: id }, { $set: { createdAt, updatedAt } });
+  await Model.backdate(id, createdAt, updatedAt);
 }
+
+const TABLES = [
+  'audit_logs', 'notifications', 'ai_analyses', 'impact_metrics', 'milestones', 'implementation_blockers', 'implementation_updates', 'implementations',
+  'status_history', 'comments', 'reviews', 'duplicate_relationships', 'idea_embeddings', 'idea_merge_proposals', 'idea_links', 'ideas',
+  'project_members', 'projects', 'users',
+];
 
 async function history(idea, from, to, actor, note, at) {
   const h = await M.StatusHistory.create({
@@ -118,7 +125,7 @@ async function seed() {
   provider.setForcedDemo(!live);
   console.log(`  Seeding with ${live ? 'LIVE' : 'demo (deterministic)'} AI`);
   try {
-    await Promise.all(Object.values(M).map((Model) => Model.deleteMany({})));
+    await sequelize.query(`TRUNCATE ${TABLES.join(', ')} RESTART IDENTITY CASCADE`);
 
     // ── Users ──
     const U = {};
@@ -159,8 +166,12 @@ async function seed() {
     };
     const P = {};
     for (const [key, d] of Object.entries(projectDefs)) {
-      P[key] = await M.Project.create({ ...d, owner: d.owner._id, employees: d.employees.map((u) => u._id), reviewers: d.reviewers.map((u) => u._id) });
-      for (const u of [...d.employees, ...d.reviewers]) await M.User.updateOne({ _id: u._id }, { $addToSet: { assignedProjects: P[key]._id } });
+      const { employees, reviewers, ...fields } = d;
+      P[key] = await M.Project.create({ ...fields, owner: d.owner._id });
+      await M.ProjectMember.bulkCreate([
+        ...employees.map((u) => ({ projectId: P[key]._id, userId: u._id, role: 'employee' })),
+        ...reviewers.map((u) => ({ projectId: P[key]._id, userId: u._id, role: 'reviewer' })),
+      ]);
     }
 
     // ── Ideas + AI analysis ──
@@ -175,7 +186,7 @@ async function seed() {
       await history(idea, 'draft', 'submitted', U[d.by], 'Idea submitted', submittedAt);
       const res = await runFullAnalysis(idea, { requestedBy: U[d.by]._id });
       const aiAt = new Date(submittedAt.getTime() + 60000);
-      await M.AIAnalysis.collection.updateMany({ idea: idea._id }, { $set: { createdAt: aiAt, updatedAt: aiAt } });
+      await M.AIAnalysis.rawUpdate({ ideaId: idea._id }, { createdAt: aiAt, updatedAt: aiAt });
       await backdate(M.Idea, idea._id, ago(d.at + 1), aiAt);
       await history(idea, 'submitted', 'submitted', null, `AI analysis completed — advisory score ${res.evaluation.data.weightedScore}/100 (${res.evaluation.provider === 'openai' ? 'live AI' : 'demo AI'})`, aiAt);
       const rel = res.duplicates.matches.map((m) => `${m.ideaId} ${m.similarityPct}% ${m.relationship}`).join(', ') || 'none';
@@ -192,19 +203,19 @@ async function seed() {
     const TO = { move_to_under_review: 'under_review', approve: 'approved', reject: 'rejected', request_revision: 'needs_revision', park: 'parked' };
     const LABEL = { move_to_under_review: 'Moved to Under Review', approve: 'Approved', reject: 'Rejected', request_revision: 'Revision Requested', park: 'Parked' };
     async function review(code, who, action, at, comments, revisionItems = []) {
-      const idea = await M.Idea.findOne({ ideaId: code });
+      const idea = await M.Idea.findOne({ where: { ideaId: code } });
       const r = await M.Review.create({
         idea: idea._id, reviewer: U[who]._id, reviewerName: U[who].name, reviewerRole: U[who].role, action, comments, revisionItems,
         previousStatus: idea.status, newStatus: TO[action], aiScoreAtDecision: idea.aiScore,
       });
       await backdate(M.Review, r._id, ago(at));
       await history(idea, idea.status, TO[action], U[who], comments ? `${LABEL[action]}: ${comments.slice(0, 200)}` : LABEL[action], ago(at));
-      const set = { status: TO[action], lastReviewedBy: U[who]._id, updatedAt: ago(at) };
+      const set = { status: TO[action], lastReviewedById: U[who]._id, updatedAt: ago(at) };
       if (['approve', 'reject'].includes(action)) set.decidedAt = ago(at);
-      await M.Idea.collection.updateOne({ _id: idea._id }, { $set: set });
+      await M.Idea.rawUpdate({ id: idea._id }, set);
     }
     async function comment(code, who, body, at, kind = 'discussion') {
-      const idea = await M.Idea.findOne({ ideaId: code });
+      const idea = await M.Idea.findOne({ where: { ideaId: code } });
       const c = await M.Comment.create({ idea: idea._id, author: U[who]._id, body, kind });
       await backdate(M.Comment, c._id, ago(at));
     }
@@ -240,13 +251,13 @@ async function seed() {
 
     // ── Implementations ──
     async function implement(code, def) {
-      const idea = await M.Idea.findOne({ ideaId: code });
+      const idea = await M.Idea.findOne({ where: { ideaId: code } });
       const impl = await M.Implementation.create({
         idea: idea._id, owner: def.owner?._id, status: def.status, progress: def.progress || 0, startDate: def.start, targetDate: def.target,
         completedDate: def.completed, completionDetails: def.completionDetails || '', createdBy: U.priya._id,
-        updates: (def.updates || []).map(([who, body, at]) => ({ author: U[who]._id, authorName: U[who].name, body, at: ago(at) })),
-        blockers: (def.blockers || []).map(([who, description, resolved, at]) => ({ description, raisedBy: U[who]._id, raisedByName: U[who].name, resolved, at: ago(at), resolvedAt: resolved ? ago(at - 5) : undefined })),
       });
+      await M.ImplementationUpdate.bulkCreate((def.updates || []).map(([who, body, at]) => ({ implementationId: impl._id, author: U[who]._id, authorName: U[who].name, body, at: ago(at) })));
+      await M.ImplementationBlocker.bulkCreate((def.blockers || []).map(([who, description, resolved, at]) => ({ implementationId: impl._id, description, raisedBy: U[who]._id, raisedByName: U[who].name, resolved, at: ago(at), resolvedAt: resolved ? ago(at - 5) : null })));
       await backdate(M.Implementation, impl._id, def.createdAt || def.start || ago(1));
       for (const [i, [title, status, due, doneAt]] of (def.milestones || []).entries()) {
         await M.Milestone.create({ implementation: impl._id, title, status, dueDate: due, completedAt: doneAt, order: i });
@@ -262,7 +273,7 @@ async function seed() {
           await history(idea, 'in_implementation', 'implemented', U.priya, 'Implementation status: Completed', def.completed);
           final = 'implemented';
         }
-        await M.Idea.collection.updateOne({ _id: idea._id }, { $set: { status: final, updatedAt: def.completed || ago(3) } });
+        await M.Idea.rawUpdate({ id: idea._id }, { status: final, updatedAt: def.completed || ago(3) });
       }
     }
 
@@ -346,14 +357,14 @@ async function seed() {
       [U.priya, 'implementation_blocker', 'Implementation blocker recorded', 'IDEA-007: Masked national IDs break a referential check in the QA billing module', 'IDEA-007', 10, false],
     ];
     for (const [u, type, title, message, code, at, read] of notes) {
-      const idea = await M.Idea.findOne({ ideaId: code });
+      const idea = await M.Idea.findOne({ where: { ideaId: code } });
       let link = `/${u.role}/ideas/${idea._id}`;
       if (u.role === 'admin' && type !== 'new_idea') link = `/admin/implementation/${idea._id}`;
       const n = await M.Notification.create({ user: u._id, type, title, message, link, idea: idea._id, project: idea.project, read });
       await backdate(M.Notification, n._id, ago(at));
     }
 
-    const [users, projects, ideas] = await Promise.all([M.User.countDocuments(), M.Project.countDocuments(), M.Idea.countDocuments()]);
+    const [users, projects, ideas] = await Promise.all([M.User.count(), M.Project.count(), M.Idea.count()]);
     console.log(`✓ Seed complete: ${users} users, ${projects} projects, ${ideas} ideas`);
   } finally {
     provider.setForcedDemo(false);

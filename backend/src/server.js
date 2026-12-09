@@ -8,7 +8,7 @@ const { startReminders } = require('./services/reminderService');
 (async () => {
   try {
     const mode = await connectDB();
-    if (config.autoSeed && (await User.countDocuments()) === 0) {
+    if (config.autoSeed && (await User.count()) === 0) {
       console.log('… Database is empty — seeding sample data');
       await require('./seed/seedData').seed();
     }

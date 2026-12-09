@@ -9,8 +9,10 @@ const config = {
   host: process.env.HOST || '0.0.0.0',
   nodeEnv: process.env.NODE_ENV || 'development',
   clientOrigin: process.env.CLIENT_ORIGIN || 'http://localhost:3000',
-  mongoUri: process.env.MONGODB_URI || '',
-  inMemoryFallback: bool(process.env.USE_IN_MEMORY_DB_FALLBACK, true),
+  // PostgreSQL, e.g. postgres://idealoop:secret@127.0.0.1:5432/idealoop
+  databaseUrl: process.env.DATABASE_URL || '',
+  dbSsl: bool(process.env.DB_SSL, false),
+  dbAutoMigrate: bool(process.env.DB_AUTO_MIGRATE, true),
   autoSeed: bool(process.env.AUTO_SEED, true),
   jwtSecret: process.env.JWT_SECRET || 'dev-only-insecure-secret',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
@@ -21,7 +23,6 @@ const config = {
     reasoningModel: process.env.AI_REASONING_MODEL || 'gpt-5',
     embeddingModel: process.env.AI_EMBEDDING_MODEL || 'text-embedding-3-small',
     timeoutMs: num(process.env.AI_TIMEOUT_MS, 60000),
-    vectorSearch: (process.env.VECTOR_SEARCH || 'app').toLowerCase(),
     seedUseLive: bool(process.env.SEED_USE_LIVE_AI, false),
     thresholds: {
       embedding: {

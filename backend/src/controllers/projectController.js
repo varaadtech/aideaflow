@@ -1,18 +1,24 @@
-const { Project, Idea, User } = require('../models');
+const { Op, fn, col } = require('sequelize');
+const { Project, Idea, User, ProjectMember } = require('../models');
 const { asyncHandler, ApiError, validate } = require('../utils/errors');
 const { accessibleProjectIds, assertProjectAccess } = require('../middleware/auth');
 const { audit } = require('../services/auditService');
 const { PENDING_STATUSES, APPROVED_FAMILY } = require('../utils/constants');
 
-async function statsFor(projectIds, userFilter) {
-  const match = { project: { $in: projectIds }, status: { $ne: 'draft' }, ...(userFilter || {}) };
-  const rows = await Idea.aggregate([{ $match: match }, { $group: { _id: { project: '$project', status: '$status' }, n: { $sum: 1 }, score: { $avg: '$aiScore' } } }]);
+async function statsFor(projectIds, extraWhere) {
+  const rows = await Idea.findAll({
+    where: { projectId: projectIds.map(String), status: { [Op.ne]: 'draft' }, ...(extraWhere || {}) },
+    attributes: [[col('project_id'), 'project'], 'status', [fn('COUNT', col('id')), 'n']],
+    group: [col('project_id'), col('status')],
+    raw: true,
+  });
   const out = {};
   for (const r of rows) {
-    const k = String(r._id.project);
+    const k = String(r.project);
+    const n = Number(r.n);
     out[k] = out[k] || { total: 0, byStatus: {} };
-    out[k].total += r.n;
-    out[k].byStatus[r._id.status] = r.n;
+    out[k].total += n;
+    out[k].byStatus[r.status] = n;
   }
   for (const k of Object.keys(out)) {
     const b = out[k].byStatus;
@@ -39,21 +45,22 @@ function timelinePct(p) {
   return Math.max(0, Math.min(100, Math.round(((Date.now() - s) / (e - s)) * 100)));
 }
 
-const POP = [
-  { path: 'owner', select: 'name email department' },
-  { path: 'employees', select: 'name email department isActive' },
-  { path: 'reviewers', select: 'name email department isActive' },
+const POP = () => [
+  Project.inc('owner', 'name email department'),
+  Project.inc('employees', 'name email department isActive'),
+  Project.inc('reviewers', 'name email department isActive'),
 ];
+const withMembers = (id) => Project.findByPk(id, { include: POP() });
 
-// GET /api/projects?includeArchived=true&mine=true
+// GET /api/projects?includeArchived=true
 exports.list = asyncHandler(async (req, res) => {
   const ids = await accessibleProjectIds(req.user);
-  const filter = {};
-  if (ids) filter._id = { $in: ids };
-  if (req.query.includeArchived !== 'true') filter.status = { $ne: 'archived' };
-  const projects = await Project.find(filter).populate(POP).sort({ name: 1 }).lean();
+  const where = {};
+  if (ids) where.id = ids;
+  if (req.query.includeArchived !== 'true') where.status = { [Op.ne]: 'archived' };
+  const projects = (await Project.findAll({ where, include: POP(), order: [['name', 'ASC']] })).map((p) => p.toJSON());
   const stats = await statsFor(projects.map((p) => p._id));
-  const mine = req.user.role === 'employee' ? await statsFor(projects.map((p) => p._id), { submittedBy: req.user._id }) : {};
+  const mine = req.user.role === 'employee' ? await statsFor(projects.map((p) => p._id), { submittedById: req.user._id }) : {};
   res.json({
     success: true,
     projects: projects.map((p) => ({
@@ -67,71 +74,65 @@ exports.list = asyncHandler(async (req, res) => {
 
 exports.get = asyncHandler(async (req, res) => {
   await assertProjectAccess(req.user, req.params.id);
-  const p = await Project.findById(req.params.id).populate(POP).lean();
-  if (!p) throw ApiError.notFound('Project not found');
+  const found = await withMembers(req.params.id);
+  if (!found) throw ApiError.notFound('Project not found');
+  const p = found.toJSON();
   const stats = await statsFor([p._id]);
   res.json({ success: true, project: { ...p, timelinePct: timelinePct(p), stats: stats[String(p._id)] || { total: 0 } } });
 });
 
-async function setMembers(project, field, ids) {
-  const prev = project[field].map(String);
+// Replaces the project's members for one role. A user holds a single role per project.
+async function setMembers(project, role, ids) {
   const next = [...new Set(ids.map(String))];
-  project[field] = next;
-  await project.save();
-  const removed = prev.filter((x) => !next.includes(x));
-  const added = next.filter((x) => !prev.includes(x));
-  if (removed.length) await User.updateMany({ _id: { $in: removed } }, { $pull: { assignedProjects: project._id } });
-  if (added.length) await User.updateMany({ _id: { $in: added } }, { $addToSet: { assignedProjects: project._id } });
+  await ProjectMember.destroy({ where: { projectId: project._id, role } });
+  if (next.length) await ProjectMember.bulkCreate(next.map((userId) => ({ projectId: project._id, userId, role })), { ignoreDuplicates: true });
 }
+
+const EDITABLE = ['name', 'code', 'description', 'department', 'owner', 'startDate', 'endDate', 'status', 'strategicGoals', 'color'];
 
 exports.create = asyncHandler(async (req, res) => {
   validate(req.body, { name: { required: true, type: 'string', label: 'Project name' }, code: { required: true, type: 'string', label: 'Project code' } });
-  const { employees = [], reviewers = [], ...rest } = req.body;
-  const project = await Project.create({ ...rest, employees: [], reviewers: [], strategicGoals: rest.strategicGoals || [] });
-  await setMembers(project, 'employees', employees);
-  await setMembers(project, 'reviewers', reviewers);
+  const { employees = [], reviewers = [] } = req.body;
+  const values = Object.fromEntries(EDITABLE.filter((k) => req.body[k] !== undefined && req.body[k] !== '').map((k) => [k, req.body[k]]));
+  const project = await Project.create({ ...values, strategicGoals: values.strategicGoals || [] });
+  await setMembers(project, 'employee', employees);
+  await setMembers(project, 'reviewer', reviewers);
   await audit(req, 'project.create', 'Project', project._id, { name: project.name });
-  res.status(201).json({ success: true, project: await Project.findById(project._id).populate(POP) });
+  res.status(201).json({ success: true, project: await withMembers(project._id) });
 });
 
 exports.update = asyncHandler(async (req, res) => {
-  const project = await Project.findById(req.params.id);
+  const project = await Project.findByPk(req.params.id);
   if (!project) throw ApiError.notFound('Project not found');
-  ['name', 'code', 'description', 'department', 'owner', 'startDate', 'endDate', 'status', 'strategicGoals', 'color'].forEach((k) => {
-    if (req.body[k] !== undefined) project[k] = req.body[k] === '' ? undefined : req.body[k];
+  EDITABLE.forEach((k) => {
+    if (req.body[k] !== undefined) project[k] = req.body[k] === '' ? null : req.body[k];
   });
   await project.save();
-  if (Array.isArray(req.body.employees)) await setMembers(project, 'employees', req.body.employees);
-  if (Array.isArray(req.body.reviewers)) await setMembers(project, 'reviewers', req.body.reviewers);
+  if (Array.isArray(req.body.employees)) await setMembers(project, 'employee', req.body.employees);
+  if (Array.isArray(req.body.reviewers)) await setMembers(project, 'reviewer', req.body.reviewers);
   await audit(req, 'project.update', 'Project', project._id, { fields: Object.keys(req.body) });
-  res.json({ success: true, project: await Project.findById(project._id).populate(POP) });
+  res.json({ success: true, project: await withMembers(project._id) });
 });
 
 exports.archive = asyncHandler(async (req, res) => {
-  const project = await Project.findById(req.params.id);
+  const project = await Project.findByPk(req.params.id);
   if (!project) throw ApiError.notFound('Project not found');
   project.status = req.body.archived === false ? 'active' : 'archived';
   await project.save();
   await audit(req, project.status === 'archived' ? 'project.archive' : 'project.restore', 'Project', project._id);
-  res.json({ success: true, project });
+  res.json({ success: true, project: await withMembers(project._id) });
 });
 
-exports.assignEmployees = asyncHandler(async (req, res) => {
-  const project = await Project.findById(req.params.id);
+async function assignRole(req, res, role) {
+  const project = await Project.findByPk(req.params.id);
   if (!project) throw ApiError.notFound('Project not found');
-  const users = await User.find({ _id: { $in: req.body.userIds || [] }, role: 'employee' }).select('_id');
-  await setMembers(project, 'employees', users.map((u) => u._id));
-  await audit(req, 'project.assign_employees', 'Project', project._id, { count: users.length });
-  res.json({ success: true, project: await Project.findById(project._id).populate(POP) });
-});
+  const users = await User.findAll({ where: { id: (req.body.userIds || []).map(String), role }, attributes: ['id'] });
+  await setMembers(project, role, users.map((u) => u._id));
+  await audit(req, `project.assign_${role}s`, 'Project', project._id, { count: users.length });
+  res.json({ success: true, project: await withMembers(project._id) });
+}
 
-exports.assignReviewers = asyncHandler(async (req, res) => {
-  const project = await Project.findById(req.params.id);
-  if (!project) throw ApiError.notFound('Project not found');
-  const users = await User.find({ _id: { $in: req.body.userIds || [] }, role: 'reviewer' }).select('_id');
-  await setMembers(project, 'reviewers', users.map((u) => u._id));
-  await audit(req, 'project.assign_reviewers', 'Project', project._id, { count: users.length });
-  res.json({ success: true, project: await Project.findById(project._id).populate(POP) });
-});
+exports.assignEmployees = asyncHandler((req, res) => assignRole(req, res, 'employee'));
+exports.assignReviewers = asyncHandler((req, res) => assignRole(req, res, 'reviewer'));
 
 exports.statsFor = statsFor;

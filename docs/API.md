@@ -8,12 +8,12 @@ Responses use `{ "success": true, ... }`. Errors use `{ "success": false, "messa
 
 **Access legend:** 🌐 public · 🔒 any signed-in user (project-scoped where relevant) · 🧑‍⚖️ reviewer or admin · 🛡️ admin only
 
-Endpoints that take an `:id` / `:ideaId` for an idea accept the Mongo `_id`. Review and comment routes also accept the idea code (e.g. `IDEA-006`).
+Record ids are UUIDs (PostgreSQL), returned as `_id` in every response. Idea routes (`/ideas/:id`, reviews, comments) also accept the idea code (e.g. `IDEA-006`).
 
 ## System
 | Method | Path | Access | Description |
 |---|---|---|---|
-| GET | `/health` | 🌐 | Status, DB mode (`memory`/`mongodb`), AI status `{mode, provider, models}` |
+| GET | `/health` | 🌐 | Status, database (`postgres`), AI status `{mode, provider, models}` |
 | GET | `/system/ai-status` | 🔒 | Active AI provider and models |
 | GET | `/audit?limit=&action=` | 🛡️ | Audit log entries (newest first, max 1000) |
 

@@ -1,16 +1,19 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, DataTypes, ID, FK, text, date, oneOf } = require('./base');
 
-const milestoneSchema = new mongoose.Schema(
+class Milestone extends BaseModel {}
+
+Milestone.init(
   {
-    implementation: { type: mongoose.Schema.Types.ObjectId, ref: 'Implementation', required: true, index: true },
-    title: { type: String, required: true, trim: true },
-    description: { type: String, default: '' },
-    dueDate: Date,
-    status: { type: String, enum: ['pending', 'in_progress', 'completed', 'delayed'], default: 'pending' },
-    completedAt: Date,
-    order: { type: Number, default: 0 },
+    id: ID,
+    implementationId: FK(false),
+    title: text('title', { allowNull: false, trim: true }),
+    description: text('description', { allowNull: false, defaultValue: '' }),
+    dueDate: date(),
+    status: oneOf(['pending', 'in_progress', 'completed', 'delayed'], { defaultValue: 'pending' }),
+    completedAt: date(),
+    order: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0, field: 'sort_order' },
   },
-  { timestamps: true }
+  { sequelize, modelName: 'Milestone', tableName: 'milestones' }
 );
 
-module.exports = mongoose.model('Milestone', milestoneSchema);
+module.exports = Milestone;

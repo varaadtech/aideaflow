@@ -1,26 +1,25 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, DataTypes, ID, FK, text, num, bool, date, oneOf } = require('./base');
 
 // Planned values are targets/estimates; actual values are measured results.
 // `verified` marks an actual value confirmed by an admin — only verified actuals count as realized impact.
-const impactMetricSchema = new mongoose.Schema(
+class ImpactMetric extends BaseModel {}
+
+ImpactMetric.init(
   {
-    implementation: { type: mongoose.Schema.Types.ObjectId, ref: 'Implementation', required: true, index: true },
-    idea: { type: mongoose.Schema.Types.ObjectId, ref: 'Idea', required: true, index: true },
-    key: {
-      type: String,
-      enum: ['cost_savings', 'hours_saved', 'productivity', 'error_reduction', 'efficiency', 'roi', 'custom'],
-      required: true,
-    },
-    label: { type: String, required: true },
-    unit: { type: String, default: '' }, // USD, hours/yr, %
-    planned: { type: Number, default: null },
-    actual: { type: Number, default: null },
-    verified: { type: Boolean, default: false },
-    notes: String,
-    recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
-    measuredAt: Date,
+    id: ID,
+    implementationId: FK(false),
+    ideaId: FK(false),
+    key: oneOf(['cost_savings', 'hours_saved', 'productivity', 'error_reduction', 'efficiency', 'roi', 'custom']),
+    label: text('label', { allowNull: false }),
+    unit: text('unit', { allowNull: false, defaultValue: '' }), // USD, hours/yr, %
+    planned: num({ defaultValue: null }),
+    actual: num({ defaultValue: null }),
+    verified: bool(false),
+    notes: { type: DataTypes.TEXT },
+    recordedById: FK(),
+    measuredAt: date(),
   },
-  { timestamps: true }
+  { sequelize, modelName: 'ImpactMetric', tableName: 'impact_metrics' }
 );
 
-module.exports = mongoose.model('ImpactMetric', impactMetricSchema);
+module.exports = ImpactMetric;

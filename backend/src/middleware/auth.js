@@ -1,7 +1,7 @@
 const jwt = require('jsonwebtoken');
 const config = require('../config/env');
-const { User, Project } = require('../models');
-const { ApiError, asyncHandler } = require('../utils/errors');
+const { User, ProjectMember } = require('../models');
+const { ApiError, asyncHandler, isId } = require('../utils/errors');
 
 // Verifies the Bearer JWT and loads the active user
 const protect = asyncHandler(async (req, res, next) => {
@@ -14,7 +14,8 @@ const protect = asyncHandler(async (req, res, next) => {
   } catch {
     throw ApiError.unauthorized('Session expired or invalid. Please sign in again.');
   }
-  const user = await User.findById(payload.sub);
+  // Tokens issued before the PostgreSQL migration carry Mongo ids: treat them as expired.
+  const user = isId(payload.sub) ? await User.findByPk(payload.sub) : null;
   if (!user || !user.isActive) throw ApiError.unauthorized('Account not found or deactivated');
   req.user = user;
   next();
@@ -30,9 +31,8 @@ const authorize = (...roles) => (req, res, next) => {
 // Project scoping: admin sees all; employees/reviewers only assigned projects
 async function accessibleProjectIds(user) {
   if (user.role === 'admin') return null; // null = unrestricted
-  const field = user.role === 'reviewer' ? 'reviewers' : 'employees';
-  const projects = await Project.find({ [field]: user._id }).select('_id');
-  return projects.map((p) => p._id.toString());
+  const rows = await ProjectMember.findAll({ where: { userId: user._id, role: user.role === 'reviewer' ? 'reviewer' : 'employee' }, attributes: ['projectId'] });
+  return rows.map((r) => String(r.projectId));
 }
 
 async function assertProjectAccess(user, projectId) {
@@ -40,7 +40,6 @@ async function assertProjectAccess(user, projectId) {
   if (ids && !ids.includes(String(projectId))) throw ApiError.forbidden('You are not assigned to this project');
 }
 
-const signToken = (user) =>
-  jwt.sign({ sub: user._id.toString(), role: user.role }, config.jwtSecret, { expiresIn: config.jwtExpiresIn });
+const signToken = (user) => jwt.sign({ sub: String(user._id), role: user.role }, config.jwtSecret, { expiresIn: config.jwtExpiresIn });
 
 module.exports = { protect, authorize, accessibleProjectIds, assertProjectAccess, signToken };

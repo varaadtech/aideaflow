@@ -1,23 +1,25 @@
-const mongoose = require('mongoose');
+const { BaseModel, sequelize, DataTypes, ID, FK, num, textArray, oneOf } = require('./base');
 const { RELATIONSHIPS } = require('../utils/constants');
 
-const duplicateRelationshipSchema = new mongoose.Schema(
-  {
-    idea: { type: mongoose.Schema.Types.ObjectId, ref: 'Idea', required: true, index: true },
-    relatedIdea: { type: mongoose.Schema.Types.ObjectId, ref: 'Idea', required: true },
-    similarity: { type: Number, min: 0, max: 1, required: true },
-    relationship: { type: String, enum: RELATIONSHIPS, required: true },
-    method: { type: String, enum: ['embedding', 'local'], required: true },
-    explanation: String,
-    sharedAspects: [String],
-    alreadyCovered: [String],
-    additionalValue: [String],
-    combinationSuggestion: String,
-    provider: { type: String, enum: ['openai', 'demo'] },
-    status: { type: String, enum: ['detected', 'linked', 'merge_proposed', 'dismissed'], default: 'detected' },
-  },
-  { timestamps: true }
-);
-duplicateRelationshipSchema.index({ idea: 1, relatedIdea: 1 }, { unique: true });
+class DuplicateRelationship extends BaseModel {}
 
-module.exports = mongoose.model('DuplicateRelationship', duplicateRelationshipSchema);
+DuplicateRelationship.init(
+  {
+    id: ID,
+    ideaId: FK(false),
+    relatedIdeaId: FK(false),
+    similarity: num({ allowNull: false, validate: { min: 0, max: 1 } }),
+    relationship: oneOf(RELATIONSHIPS),
+    method: oneOf(['embedding', 'local']),
+    explanation: { type: DataTypes.TEXT },
+    sharedAspects: textArray(),
+    alreadyCovered: textArray(),
+    additionalValue: textArray(),
+    combinationSuggestion: { type: DataTypes.TEXT },
+    provider: { type: DataTypes.TEXT },
+    status: oneOf(['detected', 'linked', 'merge_proposed', 'dismissed'], { defaultValue: 'detected' }),
+  },
+  { sequelize, modelName: 'DuplicateRelationship', tableName: 'duplicate_relationships' }
+);
+
+module.exports = DuplicateRelationship;

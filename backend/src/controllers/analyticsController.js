@@ -1,4 +1,6 @@
-const { Idea, Project, User, Review, Comment, StatusHistory, Implementation, ImpactMetric, Milestone } = require('../models');
+const { Op } = require('sequelize');
+const { Idea, Project, ProjectMember, User, Review, Comment, StatusHistory, Implementation, ImpactMetric, Milestone } = require('../models');
+const { order } = require('../models/base');
 const { asyncHandler } = require('../utils/errors');
 const { accessibleProjectIds, assertProjectAccess } = require('../middleware/auth');
 const { PENDING_STATUSES, APPROVED_FAMILY, STATUS_LABELS } = require('../utils/constants');
@@ -41,18 +43,18 @@ const avg = (arr) => (arr.length ? Math.round(arr.reduce((s, x) => s + x, 0) / a
 
 // GET /api/analytics/employee?projectId=
 exports.employee = asyncHandler(async (req, res) => {
-  const filter = { submittedBy: req.user._id };
+  const where = { submittedById: req.user._id };
   if (req.query.projectId) {
     await assertProjectAccess(req.user, req.query.projectId);
-    filter.project = req.query.projectId;
+    where.projectId = String(req.query.projectId);
   }
-  const ideas = await Idea.find(filter).populate('project', 'name').sort({ updatedAt: -1 });
+  const ideas = await Idea.findAll({ where, include: [Idea.inc('project', 'name')], order: order({ updatedAt: -1 }) });
   const ids = ideas.map((i) => i._id);
   const [reviews, comments, impls, history] = await Promise.all([
-    Review.find({ idea: { $in: ids } }).sort({ createdAt: 1 }),
-    Comment.find({ idea: { $in: ids }, author: { $ne: req.user._id } }),
-    Implementation.find({ idea: { $in: ids } }).populate('idea', 'ideaId title'),
-    StatusHistory.find({ idea: { $in: ids } }).sort({ createdAt: -1 }).limit(15).populate('idea', 'ideaId title'),
+    Review.findAll({ where: { ideaId: ids }, order: order({ createdAt: 1 }) }),
+    Comment.findAll({ where: { ideaId: ids, authorId: { [Op.ne]: req.user._id } }, order: order({ createdAt: 1 }) }),
+    Implementation.findAll({ where: { ideaId: ids }, include: [Implementation.inc('idea', 'ideaId title')], order: order({ createdAt: 1 }) }),
+    StatusHistory.findAll({ where: { ideaId: ids }, include: [StatusHistory.inc('idea', 'ideaId title')], order: order({ createdAt: -1 }), limit: 15 }),
   ]);
   const c = statusCounts(ideas);
   const months = monthBuckets(8);
@@ -71,7 +73,11 @@ exports.employee = asyncHandler(async (req, res) => {
     return { month: m.month, approved: m.approved, rejected: m.rejected, approvalRate: cumD ? Math.round((cumA / cumD) * 100) : null };
   });
   const commentCount = (id) => comments.filter((x) => String(x.idea) === String(id)).length + reviews.filter((r) => String(r.idea) === String(id) && r.comments).length;
-  const projects = req.user.role === 'employee' ? await Project.find({ employees: req.user._id, status: { $ne: 'archived' } }).select('name code') : [];
+  let projects = [];
+  if (req.user.role === 'employee') {
+    const mine = await ProjectMember.findAll({ where: { userId: req.user._id, role: 'employee' }, attributes: ['projectId'] });
+    projects = await Project.findAll({ where: { id: mine.map((m) => String(m.projectId)), status: { [Op.ne]: 'archived' } }, attributes: Project.fields('name code'), order: order({ createdAt: 1 }) });
+  }
   res.json({
     success: true,
     user: { name: req.user.name, department: req.user.department, title: req.user.title },
@@ -88,10 +94,10 @@ exports.employee = asyncHandler(async (req, res) => {
 
 // GET /api/analytics/reviewer
 exports.reviewer = asyncHandler(async (req, res) => {
-  const pids = (await accessibleProjectIds(req.user)) || (await Project.find().select('_id')).map((p) => String(p._id));
-  const projects = await Project.find({ _id: { $in: pids } }).select('name code');
-  const ideas = await Idea.find({ project: { $in: pids }, status: { $ne: 'draft' } }).select('status project submittedAt ideaId title');
-  const mine = await Review.find({ reviewer: req.user._id }).populate('idea', 'ideaId title submittedAt status').sort({ createdAt: -1 });
+  const pids = (await accessibleProjectIds(req.user)) || (await Project.findAll({ attributes: ['id'] })).map((p) => String(p._id));
+  const projects = await Project.findAll({ where: { id: pids }, attributes: Project.fields('name code'), order: order({ createdAt: 1 }) });
+  const ideas = await Idea.findAll({ where: { projectId: pids, status: { [Op.ne]: 'draft' } }, attributes: Idea.fields('status project submittedAt ideaId title') });
+  const mine = await Review.findAll({ where: { reviewerId: req.user._id }, include: [Review.inc('idea', 'ideaId title submittedAt status')], order: order({ createdAt: -1 }) });
   const decisions = mine.filter((r) => ['approve', 'reject', 'request_revision', 'park'].includes(r.action));
   const c = statusCounts(ideas);
   const turnaround = decisions.filter((r) => r.idea?.submittedAt).map((r) => (new Date(r.createdAt) - new Date(r.idea.submittedAt)) / 36e5);
@@ -134,7 +140,7 @@ exports.reviewer = asyncHandler(async (req, res) => {
 });
 
 async function impactTotals() {
-  const metrics = await ImpactMetric.find().populate({ path: 'idea', select: 'department project ideaId title', populate: { path: 'project', select: 'name' } });
+  const metrics = await ImpactMetric.findAll({ include: [ImpactMetric.inc('idea', 'department project ideaId title', [Idea.inc('project', 'name')])], order: order({ createdAt: 1 }) });
   const t = { plannedSavings: 0, realizedSavings: 0, unverifiedSavings: 0, plannedHours: 0, realizedHours: 0 };
   metrics.forEach((m) => {
     if (m.key === 'cost_savings') {
@@ -171,10 +177,10 @@ function groupImpact(metrics, keyFn) {
 // GET /api/analytics/organization (admin)
 exports.organization = asyncHandler(async (req, res) => {
   const [ideas, users, projects, impls, { metrics, totals }] = await Promise.all([
-    Idea.find({ status: { $ne: 'draft' } }).select('status department project submittedAt aiScore decidedAt').populate('project', 'name'),
-    User.find().select('role isActive'),
-    Project.find().select('name status'),
-    Implementation.find().select('status completedDate idea'),
+    Idea.findAll({ where: { status: { [Op.ne]: 'draft' } }, attributes: Idea.fields('status department project submittedAt aiScore decidedAt'), include: [Idea.inc('project', 'name')] }),
+    User.findAll({ attributes: User.fields('role isActive') }),
+    Project.findAll({ attributes: Project.fields('name status'), order: order({ createdAt: 1 }) }),
+    Implementation.findAll({ attributes: Implementation.fields('status completedDate idea createdAt') }),
     impactTotals(),
   ]);
   const c = statusCounts(ideas);
@@ -221,7 +227,7 @@ exports.organization = asyncHandler(async (req, res) => {
     implementationTrend: months.map((m) => ({
       month: m.label,
       completed: impls.filter((i) => i.status === 'completed' && monthKey(i.completedDate) === m.key).length,
-      started: impls.filter((i) => monthKey(i._id.getTimestamp()) === m.key).length,
+      started: impls.filter((i) => monthKey(i.createdAt) === m.key).length,
     })),
     plannedVsRealized: months.map((m) => {
       cp += plannedByMonth[m.key] || 0;
@@ -234,7 +240,7 @@ exports.organization = asyncHandler(async (req, res) => {
 // GET /api/analytics/impact (admin)
 exports.impact = asyncHandler(async (req, res) => {
   const [impls, { metrics, totals }] = await Promise.all([
-    Implementation.find().populate({ path: 'idea', select: 'ideaId title department project status', populate: { path: 'project', select: 'name' } }).populate('owner', 'name'),
+    Implementation.findAll({ include: [Implementation.inc('idea', 'ideaId title department project status', [Idea.inc('project', 'name')]), Implementation.inc('owner', 'name')], order: order({ createdAt: 1 }) }),
     impactTotals(),
   ]);
   const completed = impls.filter((i) => i.status === 'completed').length;
@@ -280,10 +286,10 @@ exports.impact = asyncHandler(async (req, res) => {
 // GET /api/analytics/reports (admin) — funnel, leaderboards, reviewer performance, top ideas
 exports.reports = asyncHandler(async (req, res) => {
   const [ideas, reviews, reviewers, milestones] = await Promise.all([
-    Idea.find({ status: { $ne: 'draft' } }).populate('submittedBy', 'name department').populate('project', 'name'),
-    Review.find().populate('idea', 'submittedAt'),
-    User.find({ role: { $in: ['reviewer', 'admin'] } }).select('name role'),
-    Milestone.find(),
+    Idea.findAll({ where: { status: { [Op.ne]: 'draft' } }, include: [Idea.inc('submittedBy', 'name department'), Idea.inc('project', 'name')], order: order({ createdAt: 1 }) }),
+    Review.findAll({ include: [Review.inc('idea', 'submittedAt')] }),
+    User.findAll({ where: { role: ['reviewer', 'admin'] }, attributes: User.fields('name role'), order: order({ createdAt: 1 }) }),
+    Milestone.findAll(),
   ]);
   const reviewedIds = new Set(reviews.map((r) => String(r.idea?._id)));
   const funnel = [

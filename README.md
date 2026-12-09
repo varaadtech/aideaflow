@@ -14,7 +14,7 @@ All names, companies and figures in the sample data are fictional.
 ┌──────────────────────────┐  HTTPS /api (CORS)    ┌──────────────────────────────────────────┐
 │  Next.js 16 static export│ ────────────────────▶ │  Node.js + Express REST API              │
 │  React 19 · Tailwind     │      JWT bearer       │  JWT auth · role-based access (RBAC)     │
-│  Recharts · Lucide       │ ◀──────────────────── │  controllers → services → Mongoose       │
+│  Recharts · Lucide       │ ◀──────────────────── │  controllers → services → Sequelize      │
 │  Axios · hosted on S3    │                       │                                          │
 │  (no API keys in browser)│                       │  ┌─────────────── AI layer ────────────┐ │
 └──────────────────────────┘                       │  │ provider.js  live OpenAI ⇄ demo     │ │
@@ -27,7 +27,7 @@ All names, companies and figures in the sample data are fictional.
                                                    │  notifications · audit log · reminders   │
                                                    └────────────────────┬─────────────────────┘
                                                                         │
-                                                  MongoDB (local / Atlas) or embedded in-memory MongoDB
+                                                  PostgreSQL 13+ (schema: backend/db/schema.sql)
 ```
 
 **AI provider strategy.** The backend calls OpenAI through `services/ai/provider.js`:
@@ -59,9 +59,9 @@ idea-log/
 │   └── src/
 │       ├── server.js            # boot: DB → auto-seed → reminders → listen
 │       ├── app.js               # express app, CORS, routes, errors
-│       ├── config/              # env.js, db.js (MongoDB or in-memory fallback)
+│       ├── config/              # env.js, db.js (Sequelize + PostgreSQL, applies db/schema.sql)
 │       ├── middleware/          # auth.js (protect/authorize/project access), error.js
-│       ├── models/              # 13+ Mongoose schemas (see §7)
+│       ├── models/              # Sequelize models + associations (see §7)
 │       ├── controllers/         # auth, users, projects, ideas, reviews, comments,
 │       │                        # implementations, analytics, notifications
 │       ├── routes/index.js      # all REST routes under /api
@@ -94,15 +94,15 @@ idea-log/
 
 ## 3. Install & run
 
-**Prerequisites:** Node.js 20.9+ (required by Next.js 16) and npm. MongoDB is optional (see below).
+**Prerequisites:** Node.js 20.9+ (22 LTS recommended), npm, and PostgreSQL 13+ (see *Database* below).
 
 Backend:
 
 ```powershell
 cd idea-log/backend
-copy ..\.env.example .env      # macOS/Linux: cp ../.env.example .env
+copy ..\.env.example .env      # macOS/Linux: cp ../.env.example .env — then set DATABASE_URL
 npm install
-npm run dev                    # or: npm start   → http://localhost:5000/api
+npm run dev                    # or: npm start   → http://localhost:5000/api (creates tables + seeds on first run)
 ```
 
 Frontend, in a second terminal:
@@ -132,16 +132,22 @@ Browser ─HTTPS─▶ CloudFront ─┬─ *        ─▶ S3 (private, OAC): f
 
 Preview the production build locally: `npm run build && npm start` (serves `out/` on :3000). Point `NEXT_PUBLIC_API_URL` at `http://localhost:5000/api` and include `http://localhost:3000` in the backend's `CLIENT_ORIGIN`.
 
-### Database modes
-| `MONGODB_URI` | Behaviour |
+### Database (PostgreSQL)
+Create a role and database once (any PostgreSQL 13+; `psql` as a superuser):
+```sql
+CREATE ROLE idealoop LOGIN PASSWORD 'change-me';
+CREATE DATABASE idealoop OWNER idealoop;
+```
+Then set `DATABASE_URL=postgres://idealoop:change-me@127.0.0.1:5432/idealoop` in `backend/.env`.
+
+| Setting | Behaviour |
 |---|---|
-| empty (default) | Starts an **embedded in-memory MongoDB** (`mongodb-memory-server`). The first run downloads the MongoDB binary (~70 MB). Data resets on every restart, so it's ideal for demos. |
-| `mongodb://127.0.0.1:27017/idea_log` | Local MongoDB. Data persists. |
-| `mongodb+srv://…` | MongoDB Atlas. Optionally set `VECTOR_SEARCH=atlas` and create a vector index named `idea_embedding_index` on `ideaembeddings.vector`. |
+| `DATABASE_URL` | **Required.** The API refuses to start without it. |
+| `DB_AUTO_MIGRATE=true` (default) | Applies [`backend/db/schema.sql`](backend/db/schema.sql) on every start. It is idempotent (`CREATE … IF NOT EXISTS`). Set `false` to manage the schema yourself and run `npm run db:migrate`. |
+| `AUTO_SEED=true` (default) | Seeds the demo data when the `users` table is empty. `npm run seed` wipes all tables and re-seeds. |
+| `DB_SSL=true` | For managed Postgres that requires TLS (e.g. Amazon RDS). |
 
-If a URI is set but unreachable and `USE_IN_MEMORY_DB_FALLBACK=true`, the server falls back to in-memory and logs it. With `AUTO_SEED=true`, an empty database is seeded at startup. Re-seed manually with `npm run seed`, which wipes and recreates the sample data.
-
-> **Windows note:** if the in-memory server fails with "Starting the Binary Failed", the binary path is probably too long. Set `MONGOMS_DOWNLOAD_DIR` to a short folder. By default it uses `%USERPROFILE%\.cache\mongodb-binaries`.
+IDs are UUIDs, returned as `_id` in every API response (the JSON contract the frontend relies on). Similarity search runs in the API over `idea_embeddings`, so no pgvector extension is needed.
 
 ### AI modes
 | Setting | Behaviour |
@@ -202,13 +208,19 @@ Sample data: 4 projects (ENG-PROD, DATA-GOV, OPS-EXC, CX-AUTO), 19 ideas across 
 
 ## 7. Data model
 
-`User`, `Project`, `Idea`, `IdeaEmbedding`, `AIAnalysis`, `DuplicateRelationship`, `Review`, `Comment`, `StatusHistory`, `Implementation` (with embedded updates and blockers), `Milestone`, `ImpactMetric`, `Notification`, `AuditLog`. All are in `backend/src/models/`.
+PostgreSQL tables (Sequelize models in `backend/src/models/`, DDL in `backend/db/schema.sql`):
+
+- `users`, `projects`, `project_members` (one row per project member, role `employee` or `reviewer`)
+- `ideas`, `idea_links`, `idea_merge_proposals`, `idea_embeddings`, `duplicate_relationships`
+- `reviews`, `comments`, `status_history`, `ai_analyses`
+- `implementations`, `implementation_updates`, `implementation_blockers`, `milestones`, `impact_metrics`
+- `notifications`, `audit_logs`
 
 ## 8. Security notes
 
 - Passwords are hashed with bcrypt. JWT expiry is configurable. Inactive accounts cannot sign in.
 - RBAC is enforced on every route, plus project-scoped access: employees and reviewers only see ideas in their assigned projects, and reviewers cannot review their own ideas.
-- Input is validated on the server. Errors are normalised. Regex search input is escaped.
+- Input is validated on the server. Errors are normalised. All queries are parameterised; search input is escaped before `ILIKE`.
 - Change `JWT_SECRET` before any shared deployment. "Forgot password" notifies admins, who reset passwords in User Management (no email service is wired in).
 
 See **[docs/API.md](docs/API.md)** for the REST reference. With the backend running, interactive Swagger docs are at **http://localhost:5000/api/docs** (OpenAPI JSON at `/api/docs.json`); the spec lives in `backend/src/docs/openapi.js`.

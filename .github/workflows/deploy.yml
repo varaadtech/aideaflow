@@ -79,7 +79,7 @@ jobs:
             git pull --ff-only origin "$BRANCH"
 
             cd backend
-            MONGOMS_DISABLE_POSTINSTALL=1 npm ci --omit=dev
+            npm ci --omit=dev
             pm2 reload ecosystem.config.cjs --update-env || pm2 start ecosystem.config.cjs
             pm2 save
 
