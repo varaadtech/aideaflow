@@ -15,7 +15,16 @@ const STATUS_TEXT = {
   504: 'The request took too long. Please try again.',
 };
 
-const http = axios.create({ baseURL: process.env.NEXT_PUBLIC_API_URL || '/api', timeout: 120000 });
+/**
+ * API_BASE_URL: origin of the Express API, e.g. https://api.example.com (without /api).
+ * It is read at build time (next.config.mjs) and baked into the static bundle.
+ * Empty → same-origin "/api" (next dev proxy, CloudFront /api/* behavior or an Amplify /api rewrite).
+ * A trailing "/" or "/api" is tolerated, so https://api.example.com/api/ also works.
+ */
+const API_BASE_URL = String(process.env.API_BASE_URL || '').trim().replace(/\/+$/, '').replace(/\/api$/, '');
+export const API_URL = `${API_BASE_URL}/api`;
+
+const http = axios.create({ baseURL: API_URL, timeout: 120000 });
 
 http.interceptors.request.use((cfg) => {
   const t = tokenStore.get();
