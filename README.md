@@ -124,13 +124,13 @@ Browser ─HTTPS─▶ CloudFront ─┬─ *        ─▶ S3 (private, OAC): f
   https://dxxxx.cloudfront.net └─ /api/*  ─▶ EC2 :80 Nginx ─▶ PM2 → Express 127.0.0.1:5000
 ```
 
-- **Same origin, no CORS, no domain.** The UI and API share CloudFront's free HTTPS address. The frontend is built with `NEXT_PUBLIC_API_URL` **empty**, so it calls `/api` on its own origin.
+- **Same origin, no CORS, no domain.** The UI and API share CloudFront's free HTTPS address. The frontend is built with `API_BASE_URL` **empty**, so it calls `/api` on its own origin.
 - **Frontend** is a **Next.js static export** (`output: 'export'`). `npm run build` writes plain HTML/JS/CSS to `frontend/out/`, and `npm run deploy:s3` uploads it with sensible cache headers and invalidates CloudFront.
 - **URL scheme.** A static export cannot pre-render database IDs, so detail pages take the ID as a query string, e.g. `/employee/ideas/view/?id=…`. Every route ends in `/` and is emitted as `<route>/index.html`. A CloudFront Function (`frontend/deploy/cloudfront-index-rewrite.js`) resolves `/route/` → `/route/index.html`. The API still stores notification links as `/employee/ideas/<id>`; the frontend translates them (`src/lib/routes.js → toAppHref`).
 - **Backend** runs under PM2 (`backend/ecosystem.config.cjs`) behind Nginx (`deploy/nginx/idealoop-api.conf`), bound to `127.0.0.1`.
 - **CI/CD.** `.github/workflows/deploy.yml` deploys on every push to `main`. It sends only the changed part: `backend/**` → EC2 over SSH, `frontend/**` → S3 + CloudFront.
 
-Preview the production build locally: `npm run build && npm start` (serves `out/` on :3000). Point `NEXT_PUBLIC_API_URL` at `http://localhost:5000/api` and include `http://localhost:3000` in the backend's `CLIENT_ORIGIN`.
+Preview the production build locally: `npm run build && npm start` (serves `out/` on :3000). Set `API_BASE_URL=http://localhost:5000` at build time and include `http://localhost:3000` in the backend's `CLIENT_ORIGIN`.
 
 ### Database (PostgreSQL)
 Create a role and database once (any PostgreSQL 13+; `psql` as a superuser):

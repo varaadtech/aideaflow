@@ -9,7 +9,7 @@ frontend:
       commands:
         - npm run build
   artifacts:
-    baseDirectory: frontend/dist
+    baseDirectory: frontend/out   # Next.js static export output (not dist/)
     files:
       - '**/*'
   cache:

@@ -3,7 +3,7 @@
 #
 # Usage:
 #   S3_BUCKET=my-idealoop-frontend \
-#   [NEXT_PUBLIC_API_URL=https://api.example.com/api]   # omit → same-origin /api (CloudFront /api/*)
+#   [API_BASE_URL=https://api.example.com]   # omit → same-origin /api (CloudFront /api/*)
 #   [CLOUDFRONT_DISTRIBUTION_ID=E123ABC] [AWS_PROFILE=...] [SKIP_BUILD=1] \
 #   npm run deploy:s3
 #
@@ -14,7 +14,7 @@ cd "$(dirname "$0")/.."
 : "${S3_BUCKET:?Set S3_BUCKET to the target bucket name}"
 
 if [ -z "${SKIP_BUILD:-}" ]; then
-  echo "API base: ${NEXT_PUBLIC_API_URL:-/api (same origin; CloudFront routes /api/* to EC2)}"
+  if [ -n "${API_BASE_URL:-}" ]; then echo "API base: ${API_BASE_URL%/}/api"; else echo "API base: /api (same origin; CloudFront routes /api/* to EC2)"; fi
   npm run build
 fi
 

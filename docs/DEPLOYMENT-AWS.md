@@ -12,7 +12,7 @@ One CloudFront distribution serves both the UI and the API on the same free HTTP
 **Why this setup:**
 - **No domain or Certbot.** CloudFront's `*.cloudfront.net` certificate covers both the UI and the API.
 - **No mixed content.** The browser only ever talks HTTPS to CloudFront.
-- **No CORS.** The UI calls `/api/...` on its own origin. `NEXT_PUBLIC_API_URL` is left empty.
+- **No CORS.** The UI calls `/api/...` on its own origin. `API_BASE_URL` is left empty.
 - **Cost.** CloudFront's always-free tier covers 1 TB transfer, 10 M requests and 2 M function invocations per month.
 
 **Deploys are automatic.** [`.github/workflows/deploy.yml`](../.github/workflows/deploy.yml) runs on every push to `main`:
@@ -243,7 +243,7 @@ Wait until the status changes from *Deploying* to *Enabled*, then note the **dom
   - `npm ci --omit=dev`
   - `pm2 reload ecosystem.config.cjs`
   - polls `/api/health` for 30 s, and on failure prints the last 50 log lines and fails
-- **frontend** runs `npm ci && npm run build` with `NEXT_PUBLIC_API_URL` empty, then [`scripts/deploy-s3.sh`](../frontend/scripts/deploy-s3.sh):
+- **frontend** runs `npm ci && npm run build` with `API_BASE_URL` empty, then [`scripts/deploy-s3.sh`](../frontend/scripts/deploy-s3.sh):
   - `_next/static` is cached for a year (content-hashed file names)
   - HTML always revalidates
   - stale files are deleted (`--delete`)
@@ -295,7 +295,7 @@ Nothing else changes, because the API stays at `/api` on the same origin.
 | `502` on `/api/*` | Check, in order: Nginx down (`sudo systemctl status nginx`), Node down (`pm2 ls`, `pm2 logs idealoop-api`), origin protocol not *HTTP only* / port 80, or the security group not allowing the CloudFront prefix list. |
 | Deep link shows S3 `AccessDenied` XML | The function isn't on the **default** behavior's *Viewer request*, or the 403 → `/404.html` error page is missing. |
 | `/api/...` returns a 301 to `/api/.../` | The index-rewrite function was attached to the `/api/*` behavior. Remove it there. |
-| UI calls `http://localhost:5000` | The build had `NEXT_PUBLIC_API_URL` set. The workflow forces it empty, so check any local builds. |
+| UI calls `http://localhost:5000` | The build had `API_BASE_URL` set. Leave it empty for the single-CloudFront setup, and check any local builds. |
 | Old UI after deploy | The invalidation failed. Check `CLOUDFRONT_DIST_ID` and the IAM policy's distribution ARN. |
 | Backend job: `node: command not found` / `pm2: command not found` | Node and pm2 aren't on the non-login PATH. The script loads `~/.nvm`; for other installs, symlink them into `/usr/local/bin`. |
 | Backend job: `git pull` asks for credentials | The repo is private. Set up a deploy key on EC2 (§1). |
